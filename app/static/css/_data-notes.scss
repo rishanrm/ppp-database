@@ -26,3 +26,10 @@
     font-weight: bold;
     color: $bs-blue;
 }
+
+.data-notes-update {
+    position: static;
+    height: auto;
+    width: auto;
+    scroll-snap-align: none;
+}

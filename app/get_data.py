@@ -1,4 +1,5 @@
 import json
+import re
 
 from flask import current_app
 
@@ -10,12 +11,8 @@ class Data():
     def get_data(request):
         if "filter" in request.args:
             if ((request.args["page"] == "data-under-150k") or (request.args["page"] == "all-data") or (request.args["page"] == "all-data-test")):
-                substr = 'state":"'
-                if substr in request.args["filter"]:
-                    state_index = request.args["filter"].index(substr)+len(substr)
-                    state = request.args["filter"][state_index:state_index+2]
-                else:
-                    state = "unstated"
+                selected_state = json.loads(request.args["filter"]).get("state", "")
+                state = selected_state if re.fullmatch(r"[A-Z]{2}", selected_state or "") else "unstated"
             elif request.args["page"] == "data-150k-and-up":
                 state = "unstated"
         else:
@@ -34,7 +31,7 @@ class Data():
             table_name = current_app.config["DB_NAME_ROOT_150K_AND_UP"]
 
         with current_app.app_context():
-            db = DatabaseConnection(db_name, table_name)
+            db = DatabaseConnection(db_name, table_name, all_data=request.args["page"] in ("all-data", "all-data-test"))
 
         filtered_count = db.fetch_filtered_count(request.args, ["search", "filter"])
         filtered_count_str = db.get_json_component(filtered_count, "total")

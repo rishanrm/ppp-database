@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 
 import json
+import os
+import re
 
 import psycopg2
 from psycopg2 import sql
@@ -11,7 +13,10 @@ from collections import OrderedDict
 """Functionality for connecting to and storing data in a database"""
 class DatabaseConnection():
 
-    def __init__(self, database_name='postgres', table_name='postgres'):
+    def __init__(self, database_name='postgres', table_name='postgres', all_data=False):
+
+        self.dataset_schema = dataset_schema() if all_data else None
+        self.all_data = all_data
 
         host = current_app.config["POSTGRES_HOST"]
         user = current_app.config["POSTGRES_USER"]
@@ -36,6 +41,44 @@ class DatabaseConnection():
             print("Error while fetching data from PostgreSQL", error)
             quit("Exiting program.")
 
+    def table_source(self):
+        if self.all_data and self.dataset_schema:
+            return sql.Identifier(self.dataset_schema, self.table_name)
+        table = sql.Identifier(self.table_name)
+        if self.all_data:
+            return sql.SQL("(SELECT *, 'Unverified legacy'::text AS drawtype, "
+                           "'Unverified'::text AS fundingyear FROM {}) AS dataset").format(table)
+        return table
+
+    def fetch_dataset_summary(self):
+        query = sql.SQL("SELECT row_to_json(t) FROM {} t ORDER BY replace(loancount, ',', '')::bigint DESC").format(
+            sql.Identifier(self.dataset_schema, 'summary_stats'))
+        self.my_cursor.execute(query)
+        return [row[0] for row in self.my_cursor.fetchall()]
+
+    def fetch_dataset_manifest(self):
+        self.my_cursor.execute(sql.SQL("SELECT release_manifest FROM {} WHERE id = 1").format(
+            sql.Identifier(self.dataset_schema, 'dataset_metadata')))
+        row = self.my_cursor.fetchone()
+        if row is None:
+            raise ValueError("Staged dataset release metadata is missing")
+        return row[0]
+
+    def fetch_dataset_options(self):
+        query = sql.SQL("SELECT options FROM {} WHERE id = 1").format(
+            sql.Identifier(self.dataset_schema, 'dataset_metadata'))
+        self.my_cursor.execute(query)
+        row = self.my_cursor.fetchone()
+        if row is None:
+            raise ValueError('Staged dataset metadata is missing')
+        return row[0]
+
+    def close(self):
+        try:
+            self.my_cursor.close()
+        finally:
+            self.my_connection.close()
+
 
     def fetch_total_count(self):
         print(f"TABLE NAME IN TOTAL FETCH:\n{self.table_name}")
@@ -46,7 +89,7 @@ class DatabaseConnection():
                 FROM {table_name}
             ) t;
         """).format(
-            table_name = sql.Identifier(self.table_name)
+            table_name = self.table_source()
         )
 
         self.my_cursor.execute(stmt)
@@ -64,7 +107,7 @@ class DatabaseConnection():
                 FROM {table_name}
                 WHERE ''=''
         """).format(
-            table_name=sql.Identifier(self.table_name)
+            table_name=self.table_source()
         )
         query_body = self.get_query_body(args, query_features)
         query_end = self.get_query_end()
@@ -86,7 +129,7 @@ class DatabaseConnection():
                 FROM {table_name}
                 WHERE ''=''
         """).format(
-            table_name=sql.Identifier(self.table_name)
+            table_name=self.table_source()
         )
         query_body = self.get_query_body(args, query_features)
         query_end = self.get_query_end()
@@ -123,7 +166,7 @@ class DatabaseConnection():
             FROM {table_name}
             WHERE ''=''
         """).format(
-            table_name = sql.Identifier(self.table_name)
+            table_name = self.table_source()
         )
 
     def get_query_body(self, args, query_features):
@@ -137,10 +180,10 @@ class DatabaseConnection():
         print(args_dict)
 
         if(args_dict["filter"] == None):
-            args_dict["filter"] = {"state": None}
+            args_dict["filter"] = {} if self.dataset_schema else {"state": None}
         else:
             args_dict["filter"] = json.loads(args_dict["filter"])
-            if "state" not in args_dict["filter"]:
+            if "state" not in args_dict["filter"] and not self.dataset_schema:
                 args_dict["filter"]["state"] = None
 
         if(args_dict["sort"] == ""):
@@ -174,7 +217,8 @@ class DatabaseConnection():
         search_sql = sql.SQL('AND (')
         search_term_count = 0
         if page == "all-data" or page == "all-data-test":
-            column_headers = current_app.config["HEADERS_ALL_DATA"]
+            column_headers = list(current_app.config["HEADERS_ALL_DATA"])
+            column_headers += [field for field in ("drawtype", "fundingyear") if field not in column_headers]
             print(f"HEADERS:\n{column_headers}")
         elif page == "data-150k-and-up":
             column_headers = current_app.config["HEADERS_150K_AND_UP"]
@@ -222,11 +266,16 @@ class DatabaseConnection():
                     modifier_opening = "LOWER("
                     filter_term = sql.Literal("N/A")
                     modifier_closing = ")"
-                elif filter =="state" and filter_data[filter] == None:
+                elif filter == "state" and filter_data[filter] is None:
                     equality_type = "IS"
                     modifier_opening = ""
                     filter_term = sql.Literal(filter_data[filter])
                     modifier_closing = ""
+                elif filter == "state":
+                    equality_type = "="
+                    modifier_opening = "LOWER("
+                    filter_term = sql.Literal(filter_data[filter])
+                    modifier_closing = ")"
                 elif filter == "gender":
                     equality_type = "="
                     modifier_opening = ""
@@ -278,6 +327,9 @@ class DatabaseConnection():
         
     @staticmethod
     def sql_field_sort(sort_column, sort_order):
+        sort_order = (sort_order or 'asc').lower()
+        if sort_order not in ('asc', 'desc'):
+            raise ValueError('Sort order must be asc or desc')
         null_position = ""
         if sort_order.lower() == "desc":
             null_position = "LAST"
@@ -357,7 +409,7 @@ class DatabaseConnection():
             FROM            {table_name}
             """).format(
                 column = sql.Identifier(column),
-                table_name = sql.Identifier(self.table_name)
+                table_name = self.table_source()
             )
         self.my_cursor.execute(query)
         results = self.my_cursor.fetchall()
@@ -381,10 +433,10 @@ class DatabaseConnection():
             query += sql.SQL("""
                 {prefix} array_agg(DISTINCT {column}) AS {column}""").format(
                     prefix = sql.SQL(prefix),
-                    column = sql.SQL(header))
+                    column = sql.Identifier(header))
             i += 1
         query += sql.SQL("""
-            FROM {table};""".format(table = self.table_name))
+            FROM {table};""").format(table=self.table_source())
         self.my_cursor.execute(query)
         results = self.my_cursor.fetchall()
         return results[0]
@@ -402,6 +454,14 @@ class DatabaseConnection():
             i += 1
         return all_options_dict
         
+def dataset_schema():
+    """Return an explicitly selected schema, rejecting invalid identifiers."""
+    schema = os.environ.get("PPP_DATASET_SCHEMA")
+    if schema is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", schema):
+        raise ValueError("PPP_DATASET_SCHEMA must be a SQL identifier")
+    return schema
+
+
 """Functionality for initial data population in a database"""
 class DatabaseNames():
 

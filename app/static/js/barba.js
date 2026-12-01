@@ -21,6 +21,12 @@ var indexJS = $("script[src*='" + 'index.js' + "']")
 sessionStorage.setItem("visitedHome", false)
 
 barba.init({
+    // The data page owns a GPT slot and table state; reload at its boundaries.
+    prevent: function({ href }) {
+        var destination = new URL(href, window.location.href);
+        return window.location.pathname.replace(/\/$/, "") === "/all-data" ||
+            destination.pathname.replace(/\/$/, "") === "/all-data";
+    },
     sync: true,
     transitions: [{
         async leave(data) {

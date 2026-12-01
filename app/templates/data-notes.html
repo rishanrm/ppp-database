@@ -39,6 +39,52 @@
             </p>
         </div>
     </div>
+    <section class="container mb-4 data-notes-update" aria-labelledby="expanded-data-notes">
+        <h2 id="expanded-data-notes">PPP coverage, draws and reconciliation</h2>
+        {% if dataset_release %}
+        <p>This release contains {{ dataset_release.rows }} loan records. Its source snapshot and preservation records are listed below.</p>
+        {% else %}
+        <p><strong>The expanded all-draw dataset is not yet published.</strong> The historical dataset remains in use while the additional records are reconciled. The source inventory below describes the downloaded SBA files, not the number of reconciled loans currently on this site.</p>
+        {% endif %}
+        <p>The following rules must be satisfied before an expanded release is published.</p>
+        <ul>
+            <li><strong>Draw type and funding year are different.</strong> In the
+                <a href="https://data.sba.gov/sites/default/files/distribution/SBA-OCA-2022-07-001/ppp-data-dictionary.xlsx" rel="noopener" target="_blank">SBA data dictionary</a>,
+                ProcessingMethod <code>PPP</code> identifies a first draw and <code>PPS</code> a second draw.
+                Funding year comes from DateApproved, which the SBA describes as the loan funded date.
+                The <a href="https://legacy.sba.gov/article/2021/jan/08/sba-treasury-announce-ppp-re-opening-issue-new-guidance" rel="noopener" target="_blank">SBA's January 2021 reopening announcement</a>
+                describes both first and second draws; year alone does not identify a second draw.</li>
+            <li><strong>Preserve existing reconciliations.</strong> Existing searchable values must be copied unchanged from a complete verified snapshot.
+                The release must retain the entire curated 2020 cohort and append only official 2021 records, including first and second draws. This combines the historical curated vintage with the September 2024 SBA snapshot; it does not refresh the 2020 records. Each baseline date must be verified as 2020 before publication. Legacy records receive an internal snapshot-and-row identifier, not an invented SBA loan number.
+                The historical 299 summary-state corrections described below must remain separate from the searchable state.</li>
+            <li><strong>Keep source values and changes traceable.</strong> Our downloaded-file inventory records thirteen source files from the
+                <a href="https://data.sba.gov/dataset/ppp-foia" rel="noopener" target="_blank">SBA PPP FOIA inventory</a>
+                and their SHA-256 hashes. The <code>240930</code> files contain disbursed loans across both draws.
+                The <a href="{{ url_for('static', filename='data/ppp_sources_240930.json') }}">downloaded-file inventory</a>
+                records strict Windows-1252 decoding. Expanded output must use UTF-8 without silently replacing undecodable characters.
+                Each added loan must reference its original SBA file and logical row; preserved legacy records must reference their verified baseline snapshot and row.</li>
+            <li><strong>Log additional-record normalization.</strong> Whitespace trimming and numeric/date representation changes must record
+                the original value, resulting value, reason, loan identifier, source file and row.
+                Separate source race and ethnicity values must be retained together in the combined display field.
+                Newly added loan amounts must use InitialApprovalAmount; current approval and forgiveness fields remain available in the original source records
+                under their <a href="https://data.sba.gov/sites/default/files/distribution/SBA-OCA-2022-07-001/ppp-data-dictionary.xlsx" rel="noopener" target="_blank">SBA field definitions</a>.</li>
+            <li><strong>Do not guess uncertain records.</strong> Conflicting loan identifiers require review before a complete release.
+                Blank or malformed borrower state must be retained and flagged. Missing loan identifiers, or missing or invalid required dates, amounts or processing methods, block completion. Optional blank address or ZIP fields do not justify dropping a loan with a valid SBA identifier.
+                A ZIP code or congressional district alone does not justify changing a state.
+                Identical full source rows sharing a loan identifier must be logged and counted once; differing rows with that identifier require review.
+                Distinct loan identifiers remain separate loans.</li>
+            <li><strong>Interpret totals as loan records.</strong> Loan totals count loans, not unique businesses.
+                Job totals sum reported jobs and do not necessarily count unique jobs; the same borrower or jobs may appear on multiple draws.</li>
+        </ul>
+        <p><a href="{{ url_for('static', filename='data/ppp_sources_240930.json') }}" download>Download the official-source inventory, file hashes and raw coverage counts</a>.</p>
+        {% if reconciliation_files %}
+        <p>Release reconciliation records:</p>
+        <ul>{% for artifact in reconciliation_files %}
+            <li><a href="{{ url_for('main.reconciliation_download', artifact=artifact) }}">{{ artifact }}</a></li>
+        {% endfor %}</ul>
+        {% endif %}
+    </section>
+    <h2 class="text-center">Historical release methodology</h2>
     <div class="card-group">
         <div class="col-md-6 mb-4">
             <div class="card text-center">
@@ -46,22 +92,22 @@
                 <div class="card-body">
                     <h3 class="about-header">Searchable PPP Data Table</h3>
                     <p class="card-text">
-                        The data presented here is almost entirely in its original form.
+                        The historical searchable release described in this section was almost entirely in its original form.
                         Changes have been made for readability purposes (e.g., capitalization or spacing).
                         None of these changes altered the values presented here (except one instance of a state labeled as "FI"
                         that was clearly intended to be "FL").
                     </p>
                     <p class="card-text">
-                        Some of those changes were the result of the work done at the non-profit <span><a
-                                href="https://investigativereportingworkshop.org/about-irw/" rel="nofollow noopener"
+                        The <a href="https://github.com/rishanrm/ppp-database/blob/c7fb98996a02bc643bf674e933b42835b96a86a6/app/templates/data-notes.html" rel="noopener" target="_blank">historical data notes</a>
+                        credited some readability adjustments to the nonprofit <span><a
+                                href="https://archive.investigativereportingworkshop.org/about-irw/" rel="nofollow noopener"
                                 target="_blank">Investigative Reporting Workshop</a></span>, based out of the American
                         University School of Communication in Washington, DC.
-                        Some we made ourselves.
-                        All of them were made with the goal of making this data easier to read and interpret.
+                        They also recorded adjustments made by this site. This attribution is retained as historical provenance.
                     </p>
                     <p class="card-text">
-                        Because this searchable data set does not include any changes to the values of the data,
-                        the figures presented here may not match exactly with those presented in the 
+                        Because that historical searchable data set did not include the summary-only state corrections,
+                        its figures may not match exactly with those presented in the historical
                         <span><a href="{{ url_for('main.summary_stats') }}" target="_blank">Summary Stats</a></span> table,
                         where we changed the geographic state on some loans if we found it to be likely incorrect (see the data notes on the Summary Stats for more details). 
                         When in doubt, the original data from the Small Business Administration set can be accessed below.
@@ -78,8 +124,8 @@
                 <div class="card-body">
                     <h3 class="about-header">Summary Stats</h3>
                     <p class="card-text">
-                        We found <span class="note-number">1,013</span> instances in the original data set where there was a mismatch between a loan's state vs. its congressional district (e.g., a loan with a congressional district listed as CA-19 but a state listed as AL). We also found <span class="note-number">165</span> instances in which a loan had no state listed at all.
-                        In these cases, we tried to determine the true state of the loan by following this process:
+                        The <a href="{{ url_for('main.data_notes_download') }}">historical state-review ledger</a> contains <span class="note-number">1,013</span> loans whose recorded state differs from their congressional-district prefix (e.g., CA-19 with a state of AL), plus <span class="note-number">165</span> loans without a recorded state.
+                        The historical review notes describe the following process for evaluating those cases:
                         <ol class="data-notes">
                             <li class="data-notes-step"><span>If the state is blank but there is a ZIP code listed, search for it in Google to determine the state.</span></li>
                             <li class="data-notes-step"><span>If the state and the congressional district don't match, search for the street address in Google to determine in which state the street address actually exists.</span></li>
@@ -88,7 +134,7 @@
                         </ol>
                     </p>
                     <p class="card-text">
-                        We updated the states on a total of <span class="note-number">299</span> loans, changing <span class="note-number">272</span> states on loans where the original state and congressional district did not match and adding <span class="note-number">27</span> states to loans that originally did not have one. 
+                        The ledger records manually selected state changes for <span class="note-number">299</span> loans: <span class="note-number">272</span> with an original state that differed from the congressional-district prefix and <span class="note-number">27</span> with no original state.
                         In every case, the decision to change the state was a judgement call that was arrived at in a good-faith effort to provide you with the most accurate data. 
                         That said, at the end of the day we may not have gotten it right every time. 
                         If you believe a state designation was changed incorrectly, please 
