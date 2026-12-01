@@ -21,6 +21,8 @@ var indexJS = $("script[src*='" + 'index.js' + "']")
 sessionStorage.setItem("visitedHome", false)
 
 barba.init({
+    // Load and unload GPT with the document when entering or leaving the ad page.
+    prevent: ({ el }) => window.location.pathname === "/all-data" || el.pathname === "/all-data",
     sync: true,
     transitions: [{
         async leave(data) {
