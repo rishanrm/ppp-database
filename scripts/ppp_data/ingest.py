@@ -84,13 +84,17 @@ def fingerprint(row):
 
 
 def read_csv(path, required, encoding='utf-8-sig'):
-    f = path.open('r', encoding=encoding, errors='strict', newline='')
-    reader = csv.DictReader(f)
-    headers = reader.fieldnames
-    if not headers or len(headers) != len(set(headers)) or not required.issubset(headers):
+    f = (gzip.open(path, 'rt', encoding=encoding, errors='strict', newline='')
+         if path.suffix == '.gz' else path.open('r', encoding=encoding, errors='strict', newline=''))
+    try:
+        reader = csv.DictReader(f)
+        headers = reader.fieldnames
+        if not headers or len(headers) != len(set(headers)) or not required.issubset(headers):
+            raise ValueError(f'{path.name}: missing or duplicate headers; missing {sorted(required - set(headers or []))}')
+        return f, reader, headers
+    except Exception:
         f.close()
-        raise ValueError(f'{path.name}: missing or duplicate headers; missing {sorted(required - set(headers or []))}')
-    return f, reader, headers
+        raise
 
 
 def load_manifest(path, subset):

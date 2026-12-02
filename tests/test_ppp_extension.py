@@ -1,6 +1,7 @@
 import csv
 import gzip
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -32,9 +33,17 @@ class ExtensionTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-    def run_extension(self, compressed=False):
-        self.write_csv('baseline.csv', LEGACY, [self.baseline])
-        baseline_bytes = (self.root / 'baseline.csv').read_bytes()
+    def run_extension(self, compressed=False, compressed_baseline=False):
+        baseline_path = self.root / ('baseline.csv.gz' if compressed_baseline else 'baseline.csv')
+        if compressed_baseline:
+            header = io.StringIO(newline='')
+            csv.DictWriter(header, fieldnames=LEGACY).writeheader()
+            body = io.StringIO(newline='')
+            csv.DictWriter(body, fieldnames=LEGACY).writerow(self.baseline)
+            baseline_path.write_bytes(gzip.compress(header.getvalue().encode('utf-8')) + gzip.compress(body.getvalue().encode('utf-8')))
+        else:
+            self.write_csv('baseline.csv', LEGACY, [self.baseline])
+        baseline_bytes = baseline_path.read_bytes()
         sha = hashlib.sha256(baseline_bytes).hexdigest()
         receipt = {'sha256': sha, 'row_count': 1, 'headers': list(LEGACY),
                    'exported_from': 'synthetic database', 'exported_at': '2026-12-01T00:00:00Z'}
@@ -45,7 +54,7 @@ class ExtensionTests(unittest.TestCase):
             self.write_csv(name, list(self.source), [source])
             entries.append({'name': name, 'sha256': hashlib.sha256((self.root / name).read_bytes()).hexdigest()})
         (self.root / 'manifest.json').write_text(json.dumps({'files': entries}))
-        result = subprocess.run([sys.executable, str(SCRIPT), '--baseline', str(self.root / 'baseline.csv'),
+        result = subprocess.run([sys.executable, str(SCRIPT), '--baseline', str(baseline_path),
                                  '--baseline-manifest', str(self.root / 'baseline-receipt.json'),
                                  '--ledger', str(self.root / 'ledger.csv'), '--manifest', str(self.root / 'manifest.json'),
                                  '--source-dir', str(self.root), '--output-dir', str(self.root / 'out')]
@@ -85,6 +94,20 @@ class ExtensionTests(unittest.TestCase):
         report = json.loads((self.root / 'out/report.json').read_text())
         self.assertEqual(report['output_sha256']['canonical.csv.gz'], hashlib.sha256(canonical.read_bytes()).hexdigest())
         self.assertFalse((self.root / 'out/canonical.csv').exists())
+
+    def test_complete_concatenated_gzip_baseline(self):
+        result, sha = self.run_extension(compressed=True, compressed_baseline=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with gzip.open(self.root / 'out/canonical.csv.gz', 'rt', encoding='utf-8', newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual({k: rows[0][k] for k in LEGACY}, self.baseline)
+        self.assertEqual(rows[0]['recordid'], f'legacy:{sha}:2')
+        self.assertEqual(rows[0]['sourcefile'], 'baseline.csv.gz')
+        report = json.loads((self.root / 'out/report.json').read_text())
+        self.assertEqual(report['baseline_receipt']['sha256'], sha)
+        self.assertEqual(report['input_sha256'][str((self.root / 'baseline.csv.gz').resolve())], sha)
+        self.assertEqual(report['counts']['baseline_rows'], 1)
+        self.assertFalse((self.root / 'baseline.csv').exists())
 
     def test_baseline_2021_blocks(self):
         self.baseline['dateapproved'] = '2021-01-01'

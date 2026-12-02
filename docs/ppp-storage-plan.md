@@ -11,3 +11,6 @@ The source now supports `extend_2021.py --compress-output`, direct gzip canonica
 The proposed combined owned-work budget is 9 GiB. The polled watchdog stops 256 MiB early, checks shared free space every second, preserves partial files, and terminates only its owned child process. It is not an OS filesystem quota. New full processing requires fresh disk accounting/admission; ignoring task-specific memory reservations does not remove disk forecasts. No full run was started at this checkpoint.
 
 Full execution must keep original database relations and source archives unchanged, require a complete hash/count receipt, validate every baseline date, log every normalization, and require a successful watchdog receipt before staging. New schema only; no public-schema overwrite. Actual results must replace projections when available.
+
+
+The baseline reader now supports gzip directly, including concatenated members. A tiny gzip member containing the CSV header can precede the unchanged original headerless gzip member. This preserves the export bytes while avoiding any uncompressed baseline file; the receipt must pin the headered archive and separately record the original archive hash. This reduces the proposed baseline storage allowance to 256 MiB plus transfer/transform temporary overhead. Full-run disk use remains to be measured.
