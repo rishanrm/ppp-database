@@ -33,7 +33,7 @@ def data_notes():
             db.my_cursor.close()
             db.my_connection.close()
     directory = os.environ.get('PPP_RECONCILIATION_DIR')
-    artifacts = ('audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl', 'normalization.jsonl')
+    artifacts = ('audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl.gz', 'normalization.jsonl.gz')
     available = [name for name in artifacts if release and directory and os.path.isfile(os.path.join(directory, name))]
     return render_template("data-notes.html", data="", dataset_release=release, reconciliation_files=available)
 
@@ -41,7 +41,7 @@ def data_notes():
 def reconciliation_download(artifact):
     directory = os.environ.get('PPP_RECONCILIATION_DIR')
     if dataset_schema() is None or not directory or artifact not in (
-            'audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl', 'normalization.jsonl'):
+            'audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl.gz', 'normalization.jsonl.gz'):
         abort(404)
     return send_from_directory(directory, artifact, as_attachment=True)
 

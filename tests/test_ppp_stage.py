@@ -1,4 +1,5 @@
 import csv
+import gzip
 import json
 import sys
 import tempfile
@@ -77,9 +78,11 @@ class StageTests(unittest.TestCase):
         manifest = json.loads((out / 'package.json').read_text())
         self.assertEqual(manifest['ledger_sha256'], digest(self.ledger))
         self.assertEqual((manifest['status'], manifest['subset'], manifest['source_snapshot']), ('complete', False, '240930'))
-        normalization = json.loads((out / 'normalization.jsonl').read_text().splitlines()[0])
+        with gzip.open(out / 'normalization.jsonl.gz', 'rt', encoding='utf-8') as f:
+            normalization = json.loads(next(f))
         self.assertEqual(normalization['evidence'], {'sourcefile': 'source.csv', 'sourcerow': '2'})
-        manual = json.loads((out / 'manual_preservation.jsonl').read_text())
+        with gzip.open(out / 'manual_preservation.jsonl.gz', 'rt', encoding='utf-8') as f:
+            manual = json.load(f)
         self.assertEqual(manual['evidence'], {'ledgerfile': 'ledger.csv', 'ledgerrow': 2, 'ledger_sha256': digest(self.ledger)})
         with self.assertRaises(ValueError):
             self.run_build()
@@ -105,6 +108,23 @@ class StageTests(unittest.TestCase):
         manifest = json.loads((out / 'package.json').read_text())
         self.assertEqual(manifest['cohort_mode'], 'curated_2020_plus_official_2021')
         self.assertEqual(manifest['vintages']['2020'], 'curated baseline')
+
+    def test_gzip_canonical_preserves_legacy_without_sba_number(self):
+        legacy = dict(self.loan, loannumber='', recordid='legacy:baseline:2')
+        self.write_csv(self.canonical, LEGACY + EXTRA + ('recordid',),
+                       [[legacy[k] for k in LEGACY + EXTRA + ('recordid',)]])
+        compressed = self.root / 'canonical.csv.gz'
+        with self.canonical.open('rb') as src, gzip.open(compressed, 'wb') as dst:
+            dst.write(src.read())
+        self.write_report(coverage_mode='curated_2020_plus_official_2021',
+                          output_sha256={'canonical.csv.gz': digest(compressed)})
+        self.run_build()
+        with (self.root / 'package' / 'loans.csv').open(newline='') as f:
+            row = next(csv.DictReader(f))
+        self.assertEqual((row['recordid'], row['loannumber'], row['state']),
+                         ('legacy:baseline:2', r'\N', 'AK'))
+        with (self.root / 'package' / 'manual_summary_states.csv').open(newline='') as f:
+            self.assertEqual(next(csv.DictReader(f)), {'recordid': 'legacy:baseline:2', 'state': 'CA'})
 
     def test_reject_row_count_mismatch(self):
         self.write_report(counts={'baseline_rows': 1, 'new_loans': 1})

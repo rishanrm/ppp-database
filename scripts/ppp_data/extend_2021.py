@@ -45,6 +45,7 @@ def main():
     p.add_argument('--source-dir', required=True, type=Path)
     p.add_argument('--output-dir', required=True, type=Path)
     p.add_argument('--subset', action='store_true', help='always incomplete; synthetic checks only')
+    p.add_argument('--compress-output', action='store_true', help='write the canonical CSV as gzip')
     args = p.parse_args()
     entries = load_manifest(args.manifest, args.subset)
     if not args.subset and not args.baseline_manifest:
@@ -131,8 +132,10 @@ def main():
             coverage[name] = {'sha256': entry['sha256'], 'encoding': encoding, 'rows': local, 'headers': headers}
             db.commit()
             progress('indexed', name, local)
-        partial = out / 'canonical.incomplete.csv'
-        with partial.open('w', encoding='utf-8', newline='') as output:
+        suffix = '.gz' if args.compress_output else ''
+        partial = out / ('canonical.incomplete.csv' + suffix)
+        output_file = gzip.open(partial, 'wt', encoding='utf-8', newline='') if args.compress_output else partial.open('w', encoding='utf-8', newline='')
+        with output_file as output:
             writer = csv.DictWriter(output, fieldnames=FIELDS, extrasaction='ignore')
             writer.writeheader()
             f, reader, headers = read_csv(args.baseline, set(LEGACY))
@@ -236,8 +239,8 @@ def main():
         report['blockers'] += len(changed)
         complete = False
     if complete:
-        partial.rename(out / 'canonical.csv')
-    result = out / ('canonical.csv' if complete else 'canonical.incomplete.csv')
+        partial.rename(out / ('canonical.csv' + suffix))
+    result = out / (('canonical.csv' if complete else 'canonical.incomplete.csv') + suffix)
     report['output_sha256'] = {path.name: digest(path) for path in (result, out / 'audit.jsonl.gz', out / 'review.jsonl.gz')}
     (out / 'report.json').write_text(json.dumps(report, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     print(json.dumps({'status': report['status'], 'blockers': report['blockers'], 'output': str(out)}), flush=True)

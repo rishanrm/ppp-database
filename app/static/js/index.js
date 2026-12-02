@@ -10,6 +10,12 @@ var initialStateAddition
 var resetButtonClicked = false
 var page = window.location.pathname.split('/')[1]
 var $table = $('#table')
+// Expanded details are presentation only and must not become CSV rows.
+if ($.fn.bootstrapTable.defaults.exportOptions) {
+    $.fn.bootstrapTable.defaults.exportOptions.onIgnoreRow = function ($row) {
+        return $row.hasClass('detail-view');
+    };
+}
 var $summaryTable = $('#summary-table')
 var $resetButton = $('#resetButton')
 var $summaryResetButton = $('#summaryResetButton')

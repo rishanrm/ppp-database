@@ -32,7 +32,7 @@ class ExtensionTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-    def run_extension(self):
+    def run_extension(self, compressed=False):
         self.write_csv('baseline.csv', LEGACY, [self.baseline])
         baseline_bytes = (self.root / 'baseline.csv').read_bytes()
         sha = hashlib.sha256(baseline_bytes).hexdigest()
@@ -48,7 +48,8 @@ class ExtensionTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(SCRIPT), '--baseline', str(self.root / 'baseline.csv'),
                                  '--baseline-manifest', str(self.root / 'baseline-receipt.json'),
                                  '--ledger', str(self.root / 'ledger.csv'), '--manifest', str(self.root / 'manifest.json'),
-                                 '--source-dir', str(self.root), '--output-dir', str(self.root / 'out')], capture_output=True, text=True)
+                                 '--source-dir', str(self.root), '--output-dir', str(self.root / 'out')]
+                                + (['--compress-output'] if compressed else []), capture_output=True, text=True)
         return result, sha
 
     def test_complete_preserves_baseline_and_appends_2021(self):
@@ -72,6 +73,18 @@ class ExtensionTests(unittest.TestCase):
         with gzip.open(self.root / 'out/audit.jsonl.gz', 'rt') as f:
             audit = [json.loads(line) for line in f]
         self.assertTrue(any(x['field'] == 'recordid' and x['new'] == f'legacy:{sha}:2' and x['loannumber'] is None for x in audit))
+
+    def test_complete_compressed_preserves_baseline_and_hash(self):
+        result, _ = self.run_extension(compressed=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        canonical = self.root / 'out/canonical.csv.gz'
+        with gzip.open(canonical, 'rt', encoding='utf-8', newline='') as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual({k: rows[0][k] for k in LEGACY}, self.baseline)
+        self.assertEqual(len(rows), 14)
+        report = json.loads((self.root / 'out/report.json').read_text())
+        self.assertEqual(report['output_sha256']['canonical.csv.gz'], hashlib.sha256(canonical.read_bytes()).hexdigest())
+        self.assertFalse((self.root / 'out/canonical.csv').exists())
 
     def test_baseline_2021_blocks(self):
         self.baseline['dateapproved'] = '2021-01-01'

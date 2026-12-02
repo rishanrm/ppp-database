@@ -2,6 +2,7 @@
 """Produce an offline, new-schema PostgreSQL load package from a complete ingest."""
 import argparse
 import csv
+import gzip
 import json
 import re
 from decimal import Decimal, InvalidOperation
@@ -62,16 +63,20 @@ def build(report_path, ledger_path, schema, output):
     if not re.fullmatch(r'[a-z_][a-z0-9_]{0,62}', schema) or schema == 'public' or schema.startswith('pg_') or schema == 'information_schema':
         raise ValueError('schema must be a non-public lowercase PostgreSQL identifier')
     report_path, ledger_path, output = map(lambda p: Path(p).resolve(), (report_path, ledger_path, output))
-    canonical = report_path.parent / 'canonical.csv'
-    if output.exists() or any(output == p or output in p.parents for p in (report_path, ledger_path, canonical)):
-        raise ValueError('output must be a new directory outside inputs')
     # psql's backslash command parser has its own escaping; disallow unsafe paths.
     if any(c in str(output) for c in "\\\n\r"):
         raise ValueError('output path cannot contain backslashes or newlines')
     report = json.loads(report_path.read_text(encoding='utf-8'))
     if report.get('status') != 'complete' or report.get('subset') is not False or report.get('blockers') != 0:
         raise ValueError('a complete full report without blockers is required')
-    expected = report.get('output_sha256', {}).get('canonical.csv')
+    outputs = report.get('output_sha256', {})
+    names = [name for name in ('canonical.csv', 'canonical.csv.gz') if name in outputs]
+    if len(names) != 1:
+        raise ValueError('report must identify exactly one canonical output')
+    canonical = report_path.parent / names[0]
+    if output.exists() or any(output == p or output in p.parents for p in (report_path, ledger_path, canonical)):
+        raise ValueError('output must be a new directory outside inputs')
+    expected = outputs[names[0]]
     ledger_hash = digest(ledger_path)
     if not expected or digest(canonical) != expected:
         raise ValueError('canonical hash mismatch')
@@ -87,7 +92,8 @@ def build(report_path, ledger_path, schema, output):
     options = {k: set() for k in OPTIONS}
     codes = set(CODES)
     rows = 0
-    with canonical.open(encoding='utf-8-sig', newline='') as src, (output / 'loans.csv').open('w', encoding='utf-8', newline='') as dst, (output / 'normalization.jsonl').open('w', encoding='utf-8') as audit:
+    canonical_reader = gzip.open(canonical, 'rt', encoding='utf-8-sig', newline='') if canonical.suffix == '.gz' else canonical.open(encoding='utf-8-sig', newline='')
+    with canonical_reader as src, (output / 'loans.csv').open('w', encoding='utf-8', newline='') as dst, gzip.open(output / 'normalization.jsonl.gz', 'wt', encoding='utf-8') as audit:
         reader = csv.DictReader(src)
         if reader.fieldnames not in (list(STRICT_FIELDS), list(FIELDS)):
             raise ValueError('canonical headers invalid')
@@ -131,7 +137,7 @@ def build(report_path, ledger_path, schema, output):
             rows += 1
     if rows != expected_rows:
         raise ValueError(f'canonical row count {rows} differs from report {expected_rows}')
-    with (output / 'manual_summary_states.csv').open('w', encoding='utf-8', newline='') as dst, (output / 'manual_preservation.jsonl').open('w', encoding='utf-8') as audit:
+    with (output / 'manual_summary_states.csv').open('w', encoding='utf-8', newline='') as dst, gzip.open(output / 'manual_preservation.jsonl.gz', 'wt', encoding='utf-8') as audit:
         writer = csv.writer(dst, lineterminator='\n')
         writer.writerow(('recordid', 'state'))
         for item in entries.values():
@@ -142,15 +148,15 @@ def build(report_path, ledger_path, schema, output):
             audit.write(json.dumps({'recordid': recordid, 'loannumber': loan or None, 'original_state': state, 'summary_state': item['state'], 'reason': 'preserve manually curated summary-state correction', 'evidence': {'ledgerfile': ledger_path.name, 'ledgerrow': item['ledger_row'], 'ledger_sha256': ledger_hash}}, ensure_ascii=False) + '\n')
     if digest(canonical) != expected or digest(ledger_path) != ledger_hash:
         raise ValueError('input changed during generation')
-    files = ('loans.csv', 'manual_summary_states.csv', 'normalization.jsonl', 'manual_preservation.jsonl')
+    files = ('loans.csv', 'manual_summary_states.csv', 'normalization.jsonl.gz', 'manual_preservation.jsonl.gz')
     manifest = {'status': 'complete', 'subset': False, 'source_snapshot': '240930',
                 'cohort_mode': mode if cohort else 'full_sba_reconciliation',
                 'vintages': ({'2020': 'curated baseline', '2021': 'SBA 240930'} if cohort
                              else {'2020': 'SBA 240930 reconciled with curated baseline', '2021': 'SBA 240930'}),
                 'canonical_sha256': expected, 'ledger_sha256': ledger_hash, 'rows': rows,
                 'manual_corrections': len(entries), 'source_lineage': ('Curated baseline snapshot and logical row for 2020; SBA CSV and logical row for 2021' if cohort else 'Immutable SBA CSV and logical source row'),
-                'planning_estimate': {'loans_csv_bytes': canonical.stat().st_size,
-                                      'note': 'Approximate only; normalized CSV, audit logs and SQL can exceed this estimate.'},
+                'planning_estimate': {'canonical_input_bytes': canonical.stat().st_size,
+                                      'note': 'Input may be compressed; this size does not bound the typed CSV, audits, SQL or peak space.'},
                 'files': {name: {'sha256': digest(output / name), 'bytes': (output / name).stat().st_size} for name in files}}
     opt = {k: sorted(v) for k, v in options.items()}
     s = '"' + schema + '"'
