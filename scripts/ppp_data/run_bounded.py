@@ -44,7 +44,7 @@ def run(args):
     script = Path(__file__).with_name('extend_2021.py' if args.phase == 'extend' else 'build_stage.py')
     command = [sys.executable, str(script)]
     if args.phase == 'extend':
-        command += ['--baseline', str(root / 'baseline.csv.gz'), '--baseline-manifest', str(root / 'baseline-receipt.json'),
+        command += ['--baseline', str(root / 'baseline.csv.gz'), '--baseline-manifest', str(root / 'baseline-headered-receipt.json'),
                     '--ledger', str(args.ledger.resolve()), '--manifest', str(args.manifest.resolve()),
                     '--source-dir', str(args.source_dir.resolve()), '--compress-output']
     else:

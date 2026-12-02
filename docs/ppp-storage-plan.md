@@ -14,3 +14,6 @@ Full execution must keep original database relations and source archives unchang
 
 
 The baseline reader now supports gzip directly, including concatenated members. A tiny gzip member containing the CSV header can precede the unchanged original headerless gzip member. This preserves the export bytes while avoiding any uncompressed baseline file; the receipt must pin the headered archive and separately record the original archive hash. This reduces the proposed baseline storage allowance to 256 MiB plus transfer/transform temporary overhead. Full-run disk use remains to be measured.
+
+
+The admitted baseline transfer completed once: 225,855,760 archive bytes, checksum valid against the private receipt, zero partial downloads. Original and transformed receipts remain private and ignored. The next proposed phase is extension only, under a 4 GiB combined owned-root ceiling (stop 256 MiB early), including both compressed baseline copies. Staging, SQL-dump conversion, upload and database import remain separate phases sized from the actual accepted extension output and fresh shared forecasts. No uncompressed baseline is needed.
