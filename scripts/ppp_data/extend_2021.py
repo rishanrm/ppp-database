@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import sys
+import uuid
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -53,11 +54,20 @@ def main():
     receipt = None
     if args.baseline_manifest:
         receipt = json.loads(args.baseline_manifest.read_text(encoding='utf-8'))
+        public_snapshot_id = receipt.get('public_snapshot_id')
+        try:
+            parsed_id = uuid.UUID(hex=public_snapshot_id) if isinstance(public_snapshot_id, str) else None
+        except (ValueError, AttributeError):
+            parsed_id = None
+        if parsed_id is None or parsed_id.version != 4 or parsed_id.hex != public_snapshot_id:
+            raise ValueError('invalid public snapshot ID in baseline receipt')
         if (not isinstance(receipt.get('row_count'), int) or isinstance(receipt.get('row_count'), bool)
             or receipt['row_count'] <= 0 or not isinstance(receipt.get('headers'), list)
             or not isinstance(receipt.get('sha256'), str) or not re.fullmatch(r'[0-9a-f]{64}', receipt['sha256'])
             or any(not isinstance(receipt.get(k), str) or not receipt[k].strip() for k in ('exported_from', 'exported_at'))):
             raise ValueError('invalid baseline receipt')
+    if receipt is None:
+        public_snapshot_id = uuid.uuid4().hex
     inputs = [args.baseline, args.ledger, args.manifest] + ([args.baseline_manifest] if args.baseline_manifest else []) + [args.source_dir / e['name'] for e in entries]
     out = args.output_dir.resolve()
     if out.exists() or any(out == x.resolve() or out in x.resolve().parents for x in inputs):
@@ -159,12 +169,12 @@ def main():
                         issue('invalid_baseline', file=args.baseline.name, row=n, reason=str(exc))
                     metadata = {'loannumber': '', 'drawtype': 'First draw', 'fundingyear': '2020',
                                 'sourcefile': args.baseline.name, 'sourcerow': n,
-                                'recordid': f'legacy:{baseline_sha}:{n}'}
+                                'recordid': f'legacy:{public_snapshot_id}:{n}'}
                     row.update(metadata)
                     for field, value in metadata.items():
                         change(args.baseline.name, n, None, field, None, value,
                                'curated 2020 baseline; local record ID is not an SBA LoanNumber',
-                               {'baseline_sha256': baseline_sha, 'baseline_row': n, 'program_timeline': TIMELINE})
+                               {'public_snapshot_id': public_snapshot_id, 'baseline_row': n, 'program_timeline': TIMELINE})
                     writer.writerow(row)
             if not args.subset and not counts['baseline_rows']:
                 issue('empty_baseline', file=args.baseline.name, reason='full mode requires nonempty baseline')

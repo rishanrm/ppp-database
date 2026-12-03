@@ -7,11 +7,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/ppp_data/extend_2021.py'
 sys.path.insert(0, str(SCRIPT.parent))
 from ingest import LEGACY, SOURCE  # noqa: E402
+from prepare_baseline import prepare  # noqa: E402
 
 
 class ExtensionTests(unittest.TestCase):
@@ -19,6 +21,7 @@ class ExtensionTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        self.snapshot_id = uuid.uuid4().hex
         self.baseline = dict(zip(LEGACY, ['100.00', '  Curated  ', '1 Main', 'Town', 'NY', '01234', '42',
                                            'Corporation', '', '', '', '', '3', '2020-04-13', 'Bank', '01']))
         self.source = dict(zip(SOURCE, ['200', 'Business', '2 Main', 'Town', 'CA', '90210', '42', 'Corp',
@@ -33,9 +36,20 @@ class ExtensionTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-    def run_extension(self, compressed=False, compressed_baseline=False):
+    def run_extension(self, compressed=False, compressed_baseline=False, prepared=False):
         baseline_path = self.root / ('baseline.csv.gz' if compressed_baseline else 'baseline.csv')
-        if compressed_baseline:
+        if prepared:
+            body = io.StringIO(newline='')
+            csv.DictWriter(body, fieldnames=LEGACY).writerow(self.baseline)
+            archive = gzip.compress(body.getvalue().encode('utf-8'))
+            (self.root / 'raw.gz').write_bytes(archive)
+            original_receipt = {'headers': list(LEGACY), 'row_count': 1, 'exported_from': 'synthetic database',
+                                'exported_at': '2026-12-01T00:00:00Z',
+                                'original_archive_sha256': hashlib.sha256(archive).hexdigest()}
+            (self.root / 'original-receipt.json').write_text(json.dumps(original_receipt))
+            prepare(self.root / 'raw.gz', self.root / 'original-receipt.json', baseline_path, self.root / 'baseline-receipt.json')
+            self.snapshot_id = json.loads((self.root / 'baseline-receipt.json').read_text())['public_snapshot_id']
+        elif compressed_baseline:
             header = io.StringIO(newline='')
             csv.DictWriter(header, fieldnames=LEGACY).writeheader()
             body = io.StringIO(newline='')
@@ -45,9 +59,11 @@ class ExtensionTests(unittest.TestCase):
             self.write_csv('baseline.csv', LEGACY, [self.baseline])
         baseline_bytes = baseline_path.read_bytes()
         sha = hashlib.sha256(baseline_bytes).hexdigest()
-        receipt = {'sha256': sha, 'row_count': 1, 'headers': list(LEGACY),
-                   'exported_from': 'synthetic database', 'exported_at': '2026-12-01T00:00:00Z'}
-        (self.root / 'baseline-receipt.json').write_text(json.dumps(receipt))
+        if not prepared:
+            receipt = {'sha256': sha, 'row_count': 1, 'headers': list(LEGACY),
+                       'exported_from': 'synthetic database', 'exported_at': '2026-12-01T00:00:00Z',
+                       'public_snapshot_id': self.snapshot_id}
+            (self.root / 'baseline-receipt.json').write_text(json.dumps(receipt))
         names = ['public_150k_plus_240930.csv'] + [f'public_up_to_150k_{n}_240930.csv' for n in range(1, 13)]
         entries = []
         for name, source in zip(names, self.sources):
@@ -71,7 +87,7 @@ class ExtensionTests(unittest.TestCase):
             self.assertEqual(len(reader.fieldnames), 22)
         self.assertEqual({k: rows[0][k] for k in LEGACY}, self.baseline)
         self.assertEqual(rows[0]['loannumber'], '')
-        self.assertEqual(rows[0]['recordid'], f'legacy:{sha}:2')
+        self.assertEqual(rows[0]['recordid'], f'legacy:{self.snapshot_id}:2')
         self.assertEqual(rows[0]['drawtype'], 'First draw')
         self.assertEqual(len(rows), 13)
         self.assertTrue(all(r['recordid'].startswith('sba:') and r['drawtype'] == 'Second draw' for r in rows[1:]))
@@ -81,7 +97,23 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual((self.root / 'ledger.csv').read_bytes(), b'state,change\nCA,manual\n')
         with gzip.open(self.root / 'out/audit.jsonl.gz', 'rt') as f:
             audit = [json.loads(line) for line in f]
-        self.assertTrue(any(x['field'] == 'recordid' and x['new'] == f'legacy:{sha}:2' and x['loannumber'] is None for x in audit))
+        self.assertTrue(any(x['field'] == 'recordid' and x['new'] == f'legacy:{self.snapshot_id}:2' and x['loannumber'] is None for x in audit))
+
+    def test_prepared_receipt_uses_opaque_snapshot_in_public_outputs(self):
+        result, private_sha = self.run_extension(compressed_baseline=True, prepared=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        receipt = json.loads((self.root / 'baseline-receipt.json').read_text())
+        self.assertEqual(receipt['sha256'], private_sha)
+        self.assertEqual(uuid.UUID(hex=receipt['public_snapshot_id']).version, 4)
+        with (self.root / 'out/canonical.csv').open(encoding='utf-8', newline='') as f:
+            canonical = f.read()
+        with gzip.open(self.root / 'out/audit.jsonl.gz', 'rt', encoding='utf-8') as f:
+            audit = f.read()
+        self.assertIn(f'legacy:{receipt["public_snapshot_id"]}:2', canonical)
+        self.assertIn(receipt['public_snapshot_id'], audit)
+        for private_hash in (private_sha, receipt['original_archive_sha256'], receipt['source_receipt_sha256']):
+            self.assertNotIn(private_hash, canonical)
+            self.assertNotIn(private_hash, audit)
 
     def test_complete_compressed_preserves_baseline_and_hash(self):
         result, _ = self.run_extension(compressed=True)
@@ -101,7 +133,7 @@ class ExtensionTests(unittest.TestCase):
         with gzip.open(self.root / 'out/canonical.csv.gz', 'rt', encoding='utf-8', newline='') as f:
             rows = list(csv.DictReader(f))
         self.assertEqual({k: rows[0][k] for k in LEGACY}, self.baseline)
-        self.assertEqual(rows[0]['recordid'], f'legacy:{sha}:2')
+        self.assertEqual(rows[0]['recordid'], f'legacy:{self.snapshot_id}:2')
         self.assertEqual(rows[0]['sourcefile'], 'baseline.csv.gz')
         report = json.loads((self.root / 'out/report.json').read_text())
         self.assertEqual(report['baseline_receipt']['sha256'], sha)

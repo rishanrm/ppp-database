@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import uuid
 from pathlib import Path
 
 from ingest import LEGACY, digest
@@ -41,7 +42,7 @@ def prepare(archive, source_receipt, output, output_receipt):
     if digest(archive) != receipt['original_archive_sha256'] or digest(source_receipt) != receipt_hash:
         raise ValueError('archive changed during preparation')
     prepared = {k: receipt[k] for k in ('headers', 'row_count', 'exported_from', 'exported_at')}
-    prepared.update(sha256=combined_hash.hexdigest(), original_archive_sha256=original_hash.hexdigest(),
+    prepared.update(public_snapshot_id=uuid.uuid4().hex, sha256=combined_hash.hexdigest(), original_archive_sha256=original_hash.hexdigest(),
                     source_receipt_sha256=receipt_hash, header_gzip_member_bytes=len(header),
                     transport='CSV header member followed by byte-identical approved snapshot gzip member')
     temporary.rename(output)
