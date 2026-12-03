@@ -128,6 +128,25 @@ class DatasetBackendTest(unittest.TestCase):
         self.cursor.close.assert_called_once()
         self.connection.close.assert_called_once()
 
+    def test_reconciliation_public_redirect_is_allowlisted_and_staged_only(self):
+        base = 'https://storage.googleapis.com/example-bucket/release-1/'
+        os.environ['PPP_RECONCILIATION_PUBLIC_BASE'] = base
+        self.app.config['TESTING'] = True
+        client = self.app.test_client()
+        with patch('routes.render_template', return_value='not found'):
+            self.assertEqual(client.get('/data-notes/reconciliation/audit.jsonl.gz').status_code, 404)
+            os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+            self.assertEqual(client.get('/data-notes/reconciliation/backup.sql').status_code, 404)
+            response = client.get('/data-notes/reconciliation/audit.jsonl.gz')
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.headers['Location'], base + 'audit.jsonl.gz')
+            for invalid in ('https://storage.googleapis.com/example-bucket/',
+                            'https://storage.googleapis.com@example.org/bucket/release/',
+                            base + '?x=1', 'http://storage.googleapis.com/bucket/release/'):
+                os.environ['PPP_RECONCILIATION_PUBLIC_BASE'] = invalid
+                with self.assertRaisesRegex(ValueError, 'Invalid reconciliation public base'):
+                    client.get('/data-notes/reconciliation/audit.jsonl.gz')
+
 
 if __name__ == '__main__':
     unittest.main()

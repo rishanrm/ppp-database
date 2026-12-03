@@ -61,3 +61,17 @@ When `extend_2021.py` is run with `--compress-output`, its report identifies `ca
 ## Bounded execution
 
 `run_bounded.py` runs only the extension or staging phase under an explicitly owned work directory. It includes the baseline, outputs, temporary SQLite files and logs in aggregate accounting, preserves partials on a stop, and requires a successful extension watchdog receipt before staging. It checks disk usage/free space once per second and stops 256 MiB before the specified ceiling. This is a polled safety margin, not a filesystem quota. Admission and a fresh shared disk forecast remain prerequisites; a successful source check does not grant capacity. Stage acceptance requires its successful watchdog receipt as well as the package hashes.
+
+### Offline Cloud SQL import candidate
+
+A complete generated stage package can be converted without connecting to a database:
+
+```sh
+python3 scripts/ppp_data/build_cloud_import.py --package-dir /path/stage-package --output /path/new-import.sql.gz
+```
+
+The converter verifies package hashes and sizes, generated schema and SQL structure, and both CSV row counts; it streams the CSV records as escaped PostgreSQL COPY text inside one compressed SQL file. It writes an adjacent `.receipt.json` with the artifact hash, size and row counts. Both output paths must be new and outside the stage directory. It rechecks input integrity before declaring success, and does not create an uncompressed copy. While conversion is in progress, the artifact has an `.incomplete` suffix; failed partial artifacts are retained under that name. The accepted filename is created only after the row and hash checks and receipt preparation succeed. The stage package must stay at its original location because its generated COPY paths are verified. This artifact is preparation only: it is not uploaded, imported, deployed or validated against a live database by this command.
+
+If conversion stops after the final receipt is created but before the final SQL file is published, the receipt alone does not indicate a completed artifact. Keep the `.incomplete` files for inspection and use a new output name for a retry.
+
+[Cloud SQL supports compressed SQL imports](https://docs.cloud.google.com/sql/docs/postgres/import-export/import-export-sql), but this generated artifact has not yet been validated with a managed Cloud SQL import.

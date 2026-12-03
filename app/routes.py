@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 from flask import abort, current_app, jsonify, render_template, request, Blueprint, url_for, flash, redirect, send_file, send_from_directory
 
@@ -9,6 +10,16 @@ from forms import ContactForm
 from send_email import Email
 
 main = Blueprint('main', __name__)
+RECONCILIATION_ARTIFACTS = ('audit.jsonl.gz', 'review.jsonl.gz',
+                            'manual_preservation.jsonl.gz', 'normalization.jsonl.gz')
+
+def reconciliation_public_base():
+    base = os.environ.get('PPP_RECONCILIATION_PUBLIC_BASE')
+    if base is None:
+        return None
+    if not re.fullmatch(r'https://storage\.googleapis\.com/[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)+', base):
+        raise ValueError('Invalid reconciliation public base')
+    return base
 
 @main.route("/", methods=['GET', 'POST'])
 def index():
@@ -33,15 +44,20 @@ def data_notes():
             db.my_cursor.close()
             db.my_connection.close()
     directory = os.environ.get('PPP_RECONCILIATION_DIR')
-    artifacts = ('audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl.gz', 'normalization.jsonl.gz')
-    available = [name for name in artifacts if release and directory and os.path.isfile(os.path.join(directory, name))]
+    base = reconciliation_public_base() if release else None
+    available = [name for name in RECONCILIATION_ARTIFACTS if release and
+                 (base or (directory and os.path.isfile(os.path.join(directory, name))))]
     return render_template("data-notes.html", data="", dataset_release=release, reconciliation_files=available)
 
 @main.route('/data-notes/reconciliation/<artifact>')
 def reconciliation_download(artifact):
+    if dataset_schema() is None or artifact not in RECONCILIATION_ARTIFACTS:
+        abort(404)
+    base = reconciliation_public_base()
+    if base is not None:
+        return redirect(base + artifact, code=302)
     directory = os.environ.get('PPP_RECONCILIATION_DIR')
-    if dataset_schema() is None or not directory or artifact not in (
-            'audit.jsonl.gz', 'review.jsonl.gz', 'manual_preservation.jsonl.gz', 'normalization.jsonl.gz'):
+    if not directory:
         abort(404)
     return send_from_directory(directory, artifact, as_attachment=True)
 

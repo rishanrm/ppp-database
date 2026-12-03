@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts/ppp_data'))
 from ingest import LEGACY, EXTRA, digest
-from build_stage import build
+from build_stage import build, number
 
 
 class StageTests(unittest.TestCase):
@@ -47,6 +47,12 @@ class StageTests(unittest.TestCase):
     def run_build(self, schema='stage', output='package'):
         build(self.report, self.ledger, schema, self.root / output)
 
+    def test_numeric_format_validation(self):
+        self.assertEqual(number(' $1,234.50 '), '1234.50')
+        for invalid in ('1,2', '$$100', '1$00'):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                number(invalid)
+
     def test_reject_incomplete_subset_hashes_and_public(self):
         for change in ({'status': 'incomplete'}, {'subset': True}, {'blockers': 1},
                        {'output_sha256': {'canonical.csv': 'bad'}}, {'input_sha256': {}}):
@@ -69,6 +75,7 @@ class StageTests(unittest.TestCase):
         with (out / 'manual_summary_states.csv').open(newline='') as f:
             self.assertEqual(next(csv.DictReader(f)), {'recordid': 'sba:001', 'state': 'CA'})
         sql = (out / 'load.sql').read_text()
+        self.assertIn('BEGIN;\nSET LOCAL standard_conforming_strings = on;\n', sql)
         self.assertIn('ppp_data_all_unstated" AS SELECT * FROM "stage".loans', sql)
         self.assertIn("WHERE state = 'AK'", sql)
         self.assertIn('COALESCE(m.state,l.state)', sql)

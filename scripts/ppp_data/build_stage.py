@@ -21,9 +21,10 @@ def number(value, nullable=False):
     if nullable and value == '':
         return None
     try:
-        cleaned = value.strip().replace(',', '').replace('$', '')
-        if not re.fullmatch(r'\d+(?:\.\d+)?', cleaned):
+        text = value.strip()
+        if not re.fullmatch(r'\$?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?', text):
             raise ValueError('invalid numeric value')
+        cleaned = text.lstrip('$').replace(',', '')
         d = Decimal(cleaned)
         if not d.is_finite() or d < 0:
             raise ValueError('invalid numeric value')
@@ -58,6 +59,30 @@ def load_ledger(path):
 def sql_literal(value):
     return "'" + value.replace("'", "''") + "'"
 
+
+def summary_sql(s):
+    return f'''CREATE TABLE {s}.summary_stats AS
+WITH grouped AS (
+ SELECT COALESCE(m.state,l.state) AS state, COUNT(*) AS n, COALESCE(SUM(l.jobsreported),0) AS jobs,
+ SUM(l.loanamount) AS amount,
+ COUNT(*) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible,
+ SUM(l.jobsreported) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible_jobs,
+ SUM(l.loanamount) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible_amount,
+ COUNT(*) FILTER (WHERE l.jobsreported IS NULL OR l.jobsreported = 0) AS nojobs,
+ COALESCE(SUM(l.loanamount) FILTER (WHERE l.jobsreported IS NULL OR l.jobsreported = 0),0) AS nojobs_amount
+ FROM {s}.loans l LEFT JOIN {s}.manual_summary_states m ON l.recordid=m.recordid GROUP BY COALESCE(m.state,l.state)
+)
+SELECT state, to_char(n,'FM999,999,999,999,999,990') AS loancount,
+ trim(trailing '.' from to_char(jobs,'FM999,999,999,999,999,990.999999')) AS totaljobs,
+ '$'||to_char(amount,'FM999,999,999,999,999,990.00') AS totalloanamount,
+ '$'||to_char(amount/n,'FM999,999,999,999,999,990.00') AS avgloansize,
+ ROUND(eligible_jobs/NULLIF(eligible,0),1) AS jobsperloan,
+ CASE WHEN eligible_jobs IS NOT NULL THEN '$'||to_char(eligible_amount/NULLIF(eligible_jobs,0),'FM999,999,999,999,999,990.00') END AS dollarsperjob,
+ to_char(nojobs,'FM999,999,999,999,999,990') AS loancountnojobs,
+ '$'||to_char(nojobs_amount,'FM999,999,999,999,999,990.00') AS totalloansnojobs,
+ CASE WHEN nojobs > 0 THEN '$'||to_char(nojobs_amount/nojobs,'FM999,999,999,999,999,990.00') END AS avgloansizenojobs FROM grouped;
+COMMIT;
+'''
 
 def build(report_path, ledger_path, schema, output):
     if not re.fullmatch(r'[a-z_][a-z0-9_]{0,62}', schema) or schema == 'public' or schema.startswith('pg_') or schema == 'information_schema':
@@ -163,7 +188,7 @@ def build(report_path, ledger_path, schema, output):
     def copy(name, file):
         return f"\\copy {s}.{name} FROM {sql_literal(str(output / file))} WITH (FORMAT csv, HEADER true, NULL '\\N')\n"
     columns = ', '.join(f'"{f}" ' + ('numeric' if f in ('loanamount', 'jobsreported') else 'text') + (' PRIMARY KEY' if f == 'recordid' else '') for f in FIELDS)
-    sql = "\\set ON_ERROR_STOP on\nBEGIN;\n" + f'CREATE SCHEMA {s};\nCREATE TABLE {s}.loans ({columns});\n'
+    sql = "\\set ON_ERROR_STOP on\nBEGIN;\nSET LOCAL standard_conforming_strings = on;\n" + f'CREATE SCHEMA {s};\nCREATE TABLE {s}.loans ({columns});\n'
     sql += copy('loans', 'loans.csv')
     sql += f'CREATE UNIQUE INDEX loans_loannumber_idx ON {s}.loans (loannumber) WHERE loannumber IS NOT NULL;\n'
     sql += f'CREATE INDEX loans_state_amount_idx ON {s}.loans (state, loanamount DESC NULLS LAST);\n'
@@ -177,28 +202,8 @@ def build(report_path, ledger_path, schema, output):
         sql += f"CREATE VIEW {s}.\"ppp_data_all_{code.lower()}\" AS SELECT * FROM {s}.loans WHERE state = '{code}';\n"
     sql += f'''CREATE TABLE {s}.dataset_metadata (id integer PRIMARY KEY CHECK (id = 1), options jsonb NOT NULL, release_manifest jsonb NOT NULL);
 INSERT INTO {s}.dataset_metadata VALUES (1, {sql_literal(json.dumps(opt, ensure_ascii=False))}::jsonb, {sql_literal(json.dumps(manifest, ensure_ascii=False))}::jsonb);
-CREATE TABLE {s}.summary_stats AS
-WITH grouped AS (
- SELECT COALESCE(m.state,l.state) AS state, COUNT(*) AS n, COALESCE(SUM(l.jobsreported),0) AS jobs,
- SUM(l.loanamount) AS amount,
- COUNT(*) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible,
- SUM(l.jobsreported) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible_jobs,
- SUM(l.loanamount) FILTER (WHERE l.jobsreported > 0 AND COALESCE(m.state,l.state) <> 'AE') AS eligible_amount,
- COUNT(*) FILTER (WHERE l.jobsreported IS NULL OR l.jobsreported = 0) AS nojobs,
- COALESCE(SUM(l.loanamount) FILTER (WHERE l.jobsreported IS NULL OR l.jobsreported = 0),0) AS nojobs_amount
- FROM {s}.loans l LEFT JOIN {s}.manual_summary_states m ON l.recordid=m.recordid GROUP BY COALESCE(m.state,l.state)
-)
-SELECT state, to_char(n,'FM999,999,999,999,999,990') AS loancount,
- trim(trailing '.' from to_char(jobs,'FM999,999,999,999,999,990.999999')) AS totaljobs,
- '$'||to_char(amount,'FM999,999,999,999,999,990.00') AS totalloanamount,
- '$'||to_char(amount/n,'FM999,999,999,999,999,990.00') AS avgloansize,
- ROUND(eligible_jobs/NULLIF(eligible,0),1) AS jobsperloan,
- CASE WHEN eligible_jobs IS NOT NULL THEN '$'||to_char(eligible_amount/NULLIF(eligible_jobs,0),'FM999,999,999,999,999,990.00') END AS dollarsperjob,
- to_char(nojobs,'FM999,999,999,999,999,990') AS loancountnojobs,
- '$'||to_char(nojobs_amount,'FM999,999,999,999,999,990.00') AS totalloansnojobs,
- CASE WHEN nojobs > 0 THEN '$'||to_char(nojobs_amount/nojobs,'FM999,999,999,999,999,990.00') END AS avgloansizenojobs FROM grouped;
-COMMIT;
 '''
+    sql += summary_sql(s)
     (output / 'load.sql').write_text(sql, encoding='utf-8')
     manifest['files']['load.sql'] = {'sha256': digest(output / 'load.sql'), 'bytes': (output / 'load.sql').stat().st_size}
     (output / 'package.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')

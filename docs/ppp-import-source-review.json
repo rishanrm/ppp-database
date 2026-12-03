@@ -1,0 +1,25 @@
+{
+  "checked_date": "2026-12-02",
+  "document": "scripts/ppp_data/README.md",
+  "document_sha256": "2ba59da102b0c337e963a14b11337dd1ce035a61d379497be24f3f6020712157",
+  "scope": "Offline Cloud SQL import candidate section",
+  "independent_reviewers": {
+    "factual_accuracy": "dataset_backend",
+    "citation_support": "mobile_table_ads"
+  },
+  "findings": [
+    {
+      "claim": "The converter checks package integrity and row counts, streams a compressed SQL candidate, and retains failed partials.",
+      "evidence": "scripts/ppp_data/build_cloud_import.py; scripts/ppp_data/build_stage.py",
+      "verdict": "Supported by source inspection and retained synthetic checks."
+    },
+    {
+      "claim": "Cloud SQL supports compressed SQL imports.",
+      "evidence": "https://docs.cloud.google.com/sql/docs/postgres/import-export/import-export-sql",
+      "verdict": "Supported by the primary import documentation."
+    }
+  ],
+  "resolution": "Changed the heading to import candidate and added the primary citation beside an explicit managed-import validation limit. Both reviewers accepted the final wording.",
+  "remaining_gap": "This generated artifact has not been validated through a managed Cloud SQL import.",
+  "delivery_status": "Source preparation only; no upload, database import, merge, or deployment."
+}
