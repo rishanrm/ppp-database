@@ -81,7 +81,7 @@ def main():
             raise ValueError('source hash mismatch: ' + entry['name'])
     out.mkdir(parents=True)
     db = sqlite3.connect(out / 'staging.sqlite3')
-    db.executescript('''CREATE TABLE loans(loan TEXT PRIMARY KEY, raw BLOB, file INTEGER, rownum INTEGER, year TEXT);
+    db.executescript('''CREATE TABLE loans(loan TEXT PRIMARY KEY, raw BLOB, file INTEGER, rownum INTEGER, year TEXT) WITHOUT ROWID;
         CREATE TABLE conflicts(loan TEXT PRIMARY KEY);''')
     counts, coverage = Counter(), {}
     with gzip.open(out / 'audit.jsonl.gz', 'wt', encoding='utf-8') as audit, gzip.open(out / 'review.jsonl.gz', 'wt', encoding='utf-8') as review:
