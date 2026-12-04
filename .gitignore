@@ -140,3 +140,6 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Local immutable PPP source archives, baseline exports, and staging artifacts
+/.local-data/

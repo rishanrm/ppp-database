@@ -3,7 +3,7 @@
 {% block head %}
 <link rel="canonical" href="https://pppdata.us/all-data" />
 <meta name="description"
-    content="Easily search and sort PPP loan data by any of the 16 categories, including industry, geography, race, and gender." />
+    content="Search and sort PPP loan records by borrower, geography, draw type, funding year and more." />
 {% endblock %}
 
 {% block title %}Search the PPP Loan Database{% endblock %}
@@ -15,7 +15,7 @@
         "@context":"https://schema.org/",
         "@type":"Dataset",
         "name": "Paycheck Protection Program Loan Data",
-        "description": "Complete set of loan-level data on the recipients of Paycheck Protection Program loans",
+        "description": "PPP loan-level records with coverage and reconciliation notes",
         "alternateName": ["PPP Loan Data", "PPP Data for All Loans"],
         "creator": [
             {
@@ -32,8 +32,42 @@
 <script async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js"></script>
 <script>
 window.googletag = window.googletag || {cmd: []};
+var dataRailPlacement = null;
+if (window.matchMedia('(min-width: 1280px)').matches) {
+    try {
+        dataRailPlacement = sessionStorage.getItem('ppp-data-rail-placement');
+        if (dataRailPlacement !== 'left' && dataRailPlacement !== 'right') {
+            dataRailPlacement = Math.random() < 0.5 ? 'left' : 'right';
+            sessionStorage.setItem('ppp-data-rail-placement', dataRailPlacement);
+        }
+    } catch (error) {
+        dataRailPlacement = 'right';
+    }
+}
 googletag.cmd.push(function() {
-    googletag.defineSlot('/101659253/PPP_970x90_Alldata', [[728, 90], [970, 90]], 'div-gpt-ad-1708553407593-0').addService(googletag.pubads());
+    var mapping = googletag.sizeMapping()
+        .addSize([970, 0], [[970, 90], [728, 90]])
+        .addSize([728, 0], [[728, 90]])
+        .addSize([320, 0], [[320, 100], [320, 50]])
+        .addSize([0, 0], [])
+        .build();
+    var slot = googletag.defineSlot('/101659253/PPP_970x90_Alldata', [[970, 90], [728, 90], [320, 100], [320, 50]], 'div-gpt-ad-1708553407593-0')
+        .defineSizeMapping(mapping).addService(googletag.pubads());
+    var railSlot = null;
+    if (dataRailPlacement) {
+        var railUnit = dataRailPlacement === 'left' ? 'PPP_160x600_Alldata_Left' : 'PPP_160x600_Alldata_Right';
+        var railMapping = googletag.sizeMapping().addSize([1280, 0], [[160, 600]]).addSize([0, 0], []).build();
+        railSlot = googletag.defineSlot('/101659253/' + railUnit, [160, 600], 'data-rail-slot')
+            .defineSizeMapping(railMapping).addService(googletag.pubads());
+    }
+    googletag.pubads().addEventListener('slotRenderEnded', function(event) {
+        if (event.slot === slot) {
+            document.getElementById('data-ad').classList.toggle('has-ad', !event.isEmpty);
+        } else if (event.slot === railSlot) {
+            document.getElementById('data-rail').classList.toggle('has-ad', !event.isEmpty);
+            if (event.isEmpty) document.getElementById('data-layout').classList.remove('has-rail');
+        }
+    });
     googletag.pubads().enableSingleRequest();
     googletag.pubads().collapseEmptyDivs();
     googletag.enableServices();
@@ -41,29 +75,6 @@ googletag.cmd.push(function() {
 </script>
 
 <div class="changing-content" data-barba="container" data-barba-namespace="data">
-
-    <!-- Modal -->
-    <div class="modal fade" id="mobileModal" tabindex="-1" role="dialog" aria-labelledby="ModalCenterTitle"
-        aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="exampleModalLongTitle">Super cool phone you've got!</h5>
-                    <button type="button" class="close modal-close" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-                <div class="modal-body text-center">
-                    <strong>Heads up:</strong> some of our nifty search functionality might lack some... functionality on this device. So if that happens, you should check us out on a desktop computer.
-                </div>
-                <div class="modal-footer mx-auto">
-                    <button type="button" class="btn btn-danger" data-dismiss="modal">What is this, 2005?</button>
-                    <button type="button" class="btn btn-primary" data-dismiss="modal">Sounds good to me!</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
 
     <div class="header">
         <h1 class="header-text">PPP Loan Data</h1>
@@ -92,14 +103,16 @@ googletag.cmd.push(function() {
         </div>
     </div>
 
+    <div id="data-layout" class="data-layout">
+        <aside id="data-rail" class="data-rail" aria-label="Advertisement">
+            <span class="data-ad-label">Advertisement</span>
+            <div id="data-rail-slot"></div>
+        </aside>
+        <div class="data-main">
     <div class="container table-content"></div>
-    <div style="margin: auto;">
-        <!-- /101659253/PPP_970x90_Alldata -->
-        <div id='div-gpt-ad-1708553407593-0' style='min-width: 728px; min-height: 90px;'>
-            <script>
-                googletag.cmd.push(function() { googletag.display('div-gpt-ad-1708553407593-0'); });
-            </script>
-        </div>
+    <div id="data-ad" class="data-ad">
+        <span class="data-ad-label">Advertisement</span>
+        <div id="div-gpt-ad-1708553407593-0"></div>
     </div>
 
     <div class="outside hidden">
@@ -107,8 +120,9 @@ googletag.cmd.push(function() {
             <button id="resetButton" class="btn btn-danger">Reset</button>
         </div>
 
+        <p class="table-scroll-hint">Swipe horizontally to see more columns and filters.</p>
         <table id="table" data-toggle="table" data-ajax="ajaxRequest" data-buttons-align="right"
-            data-buttons-class="primary" data-buttons-order="['columns', 'toggle', 'print']"
+            data-buttons-class="primary" data-buttons-order="['columns', 'toggle', 'export']" data-escape="true"
             data-show-button-text="true" data-search="true" data-search-align="right"
             data-search-accent-neutralise="true" data-search-on-enter-key="false" data-search-text=""
             data-search-time-out="1000" visible-search="true" data-sort-reset="false" data-silent-sort="false"
@@ -119,7 +133,7 @@ googletag.cmd.push(function() {
             data-remember-order="true" data-show-columns="true" data-show-columns-search="true"
             data-show-columns-toggle-all="true" data-show-header="true" data-show-footer="false"
             data-show-fullscreen="false" data-show-refresh="false" data-show-toggle="true" data-smart-display="true"
-            data-undefined-text="Unanswered" data-virtual-scroll="true" data-addrbar="false" data-show-export="false"
+            data-undefined-text="Unanswered" data-virtual-scroll="true" data-addrbar="false" data-show-export="true" data-export-types="['csv']"
             data-export-data-type="basic" data-filter-control="true" data-show-search-clear-button="true"
             data-show-print="false" data-reorderable-columns="false"
             data-header-style="headerStyle" data-toolbar="#toolbar" data-detail-view="true"
@@ -131,6 +145,8 @@ googletag.cmd.push(function() {
             <div id="summary"> </div>
                 <tr>
                     <th data-field="state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    <th data-field="drawtype" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.drawtype">Draw Type</th>
+                    <th data-field="fundingyear" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.fundingyear">Funding Year</th>
                     <th data-field="loanamount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
                     <th data-field="businessname" data-sortable="true" data-filter-control="input">Business Name</th>
                     <th data-field="address" data-sortable="true" data-filter-control="input">Address</th>
@@ -150,6 +166,7 @@ googletag.cmd.push(function() {
             </thead>
         </table>
 
+        <p class="export-note">Export downloads the current page of results.</p>
         <div class="source">
             Source: <a
                 href="http://investigativereportingworkshop.org/news/download-state-by-state-ppp-loan-data/"
@@ -160,5 +177,16 @@ googletag.cmd.push(function() {
         </div>
 
     </div>
+        </div>
+    </div>
+    <script>
+        googletag.cmd.push(function() {
+            if (dataRailPlacement) {
+                document.getElementById('data-layout').classList.add('has-rail', 'rail-' + dataRailPlacement);
+            }
+            googletag.display('div-gpt-ad-1708553407593-0');
+            if (dataRailPlacement) googletag.display('data-rail-slot');
+        });
+    </script>
 </div>
 {% endblock content %}

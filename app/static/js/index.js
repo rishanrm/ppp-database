@@ -8,8 +8,14 @@ var defaultFilterValue = 'AK'
 var initialFilterValue
 var initialStateAddition
 var resetButtonClicked = false
-var page = window.location.href.split('//')[1].split('/')[1]
+var page = window.location.pathname.split('/')[1]
 var $table = $('#table')
+// Expanded details are presentation only and must not become CSV rows.
+if ($.fn.bootstrapTable.defaults.exportOptions) {
+    $.fn.bootstrapTable.defaults.exportOptions.onIgnoreRow = function ($row) {
+        return $row.hasClass('detail-view');
+    };
+}
 var $summaryTable = $('#summary-table')
 var $resetButton = $('#resetButton')
 var $summaryResetButton = $('#summaryResetButton')
@@ -42,6 +48,8 @@ function getColumnNames() {
 
     if (request.status === 200) {
         colOptions = JSON.parse(request.responseText);
+        colOptions.drawtype = {"First draw": "First draw", "Second draw": "Second draw", "Unverified legacy": "Unverified legacy"};
+        colOptions.fundingyear = {"2020": "2020", "2021": "2021", "Unverified": "Unverified"};
     }
 }
 getColumnNames()
@@ -149,7 +157,7 @@ function ajaxRequest(params) {
         params.data.filter = JSON.stringify(actualInputValues)
 
         // <!-- Get global search box input on the HTML page -->
-        var searchValue = document.querySelector("body > div.changing-content > div.outside > div.bootstrap-table.bootstrap4 > div.fixed-table-toolbar > div.float-right.search.btn-group > div > input").value
+        var searchValue = document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-toolbar .search input").value
         if (searchValue != '') {
             params.data.search = searchValue
         } else {
@@ -209,7 +217,7 @@ function ajaxRequest(params) {
         .then(function (res) {
             params.success(res)
             var thisTerm
-            var businessTerm
+            var loanTerm
             var stateSelected
             var loanCountTerm
             var loanTotal
@@ -221,11 +229,11 @@ function ajaxRequest(params) {
                 if (loanCount == 1) {
                     thisTerm = 'This'
                     loanCountTerm = ''
-                    businessTerm = 'organization'
+                    loanTerm = 'loan'
                 } else {
                     thisTerm = 'These'
                     loanCountTerm = numberWithCommas(loanCount) + ' '
-                    businessTerm = 'organizations'
+                    loanTerm = 'loans'
                 }
                 loanTotal = res.footer.loanamountsum
                 if (loanTotal == null) {
@@ -249,7 +257,7 @@ function ajaxRequest(params) {
                     stateSelected = ''
                 }
 
-                var summary = ('<span class=\'summary-intro\'>THE GIST:</span> ' + thisTerm + ' <span class=\'summary-var\'>' + loanCountTerm + ' ' + stateSelected + ' ' + businessTerm + ' </span>received <span class=\'summary-var\'>' + loanTotal + '</span> in PPP funds to support <span class=\'summary-var\'>' + jobsTotal + '</span> ' + jobsString + '.<span class="header-asterisk">*</span>')
+                var summary = ('<span class=\'summary-intro\'>THE GIST:</span> ' + thisTerm + ' <span class=\'summary-var\'>' + loanCountTerm + ' ' + stateSelected + ' ' + loanTerm + ' </span>received <span class=\'summary-var\'>' + loanTotal + '</span> in PPP funds and reported <span class=\'summary-var\'>' + jobsTotal + '</span> ' + jobsString + '.<span class="header-asterisk">*</span>')
             }
             var summaryDiv = document.getElementById("summary");
             summaryDiv.innerHTML = summary;
@@ -307,6 +315,8 @@ var orderedData
 function getOrderedData() {
     if(page.includes('all-data')) {
         orderedData = {
+            "drawtype": "Draw Type",
+            "fundingyear": "Funding Year",
             "loanamount": "Loan Amount",
             "businessname": "Business Name",
             "address": "Address",
@@ -396,7 +406,7 @@ function detailFormatter(index, row) {
     $.each(orderedColumns, function (index, columnName) {
         // if (columnName == "Loan Amount") {
         //     value = amountFormatter(orderedValues[i]);
-        value = orderedValues[i]
+        value = $('<span>').text(String(orderedValues[i])).html()
 
         // If NAICS code needs formatting:
         // if (columnName == "Industry (NAICS Code)") {
@@ -407,6 +417,12 @@ function detailFormatter(index, row) {
         html.push('<p><b>' + columnName + ':</b> ' + value + '</p>')
         i += 1
     })
+    if (row.recordid) {
+        $.each({recordid: 'Record ID', loannumber: 'SBA Loan Number', sourcefile: 'Source File', sourcerow: 'Source Row'}, function (field, label) {
+            var sourceValue = row[field] == null || row[field] === '' ? 'Not supplied' : row[field]
+            html.push('<p><b>' + label + ':</b> ' + $('<span>').text(String(sourceValue)).html() + '</p>')
+        })
+    }
     html.push('</div>')
     return html.join('')
 }
@@ -484,7 +500,7 @@ $(function() {
         initialConditions = true
         resetButtonClicked = true
 
-        document.querySelector("body > div.changing-content > div.outside > div.bootstrap-table.bootstrap4 > div.fixed-table-toolbar > div.float-right.search.btn-group > div > input").value = ''
+        document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-toolbar .search input").value = ''
         var columns = Object.keys(orderedData)
         for (column of columns) {
             $("#table").find("input.form-control.bootstrap-table-filter-control-" + column).val('')
@@ -507,7 +523,7 @@ var currentPageSize = 10
 var pageOneButton
 
 $('#table').on('page-change.bs.table', function (pageSize, pageNumber) {
-    selectedSize = document.querySelector("body > div.changing-content > div.outside > div.bootstrap-table.bootstrap4 > div.fixed-table-pagination > div.float-left.pagination-detail > span.page-list > span > button > span.page-size").textContent.trim();
+    selectedSize = document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-pagination .page-size").textContent.trim();
     if (currentPageSize != selectedSize) {
         document.querySelector(".fixed-table-body").scrollTop = 0;
         currentPageSize = selectedSize;
@@ -544,7 +560,7 @@ $('#table').on('post-body.bs.table', function (e, arg1, arg2) {
     $table.bootstrapTable('resetView')
 
     if (resetButtonClicked) {
-        document.querySelector("body > div.changing-content > div.outside > div.bootstrap-table.bootstrap4 > div.fixed-table-toolbar > div.float-right.search.btn-group > div > input").value = ''
+        document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-toolbar .search input").value = ''
         var columns = Object.keys(orderedData)
         for (column of columns) {
             $("#table").find("input.form-control.bootstrap-table-filter-control-" + column).val('')
@@ -635,12 +651,6 @@ $(window).scroll(function() {
     wh = $(window).height();
     scrollPercent = (scroll / (dh - wh)) * 100;
     $("#progressbar").css("height", scrollPercent + "%");
-});
-
-$(document).ready(function(){
-    if (window.innerWidth < 600) {
-        $("#mobileModal").modal('show');
-    }
 });
 
 function summaryFormatterNumberOfLoans(data) {

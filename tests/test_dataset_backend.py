@@ -1,0 +1,152 @@
+"""Synthetic coverage for legacy and explicitly staged dataset selection."""
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from flask import Flask
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app'))
+from database import DatabaseConnection, dataset_schema
+from routes import main
+
+
+class DatasetBackendTest(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__, static_folder=str(Path(__file__).resolve().parents[1] / 'app' / 'static'), static_url_path='')
+        self.app.config.update(POSTGRES_HOST='host', POSTGRES_USER='user', POSTGRES_PASSWORD='password',
+                               POSTGRES_PORT='5432', DB_NAME_ROOT_ALL_DATA='ppp_data_all',
+                               HEADERS_ALL_DATA=['borrowername', 'loanamount'],
+                               HEADERS_UNDER_150K=['borrowername'], NUMERIC_HEADERS=['loanamount'])
+        self.app.register_blueprint(main)
+        self.context = self.app.app_context()
+        self.context.push()
+        self.environment = patch.dict(os.environ, {}, clear=True)
+        self.environment.start()
+        self.connect = patch('database.psycopg2.connect')
+        self.connection = self.connect.start().return_value
+        self.cursor = self.connection.cursor.return_value
+
+    def tearDown(self):
+        self.connect.stop()
+        self.environment.stop()
+        self.context.pop()
+
+    def test_legacy_source_wraps_all_queries_only(self):
+        db = DatabaseConnection('db', 'ppp_data_all_ak', all_data=True)
+        args = {'page': 'all-data', 'filter': json.dumps({'state': 'AK', 'drawtype': 'Unverified legacy'}),
+                'sort': 'fundingyear', 'order': 'asc'}
+        db.fetch_total_count()
+        db.fetch_filtered_count(args, ['filter'])
+        db.fetch_summary_data(args, ['filter'])
+        db.run_sql_query(args, ['filter', 'sort'], 'data')
+        db.get_column_options('drawtype')
+        db.get_all_column_options(['fundingyear'])
+        for call in self.cursor.execute.call_args_list:
+            statement = repr(call.args[0])
+            self.assertIn('Unverified legacy', statement)
+            self.assertIn('fundingyear', statement)
+            self.assertIn('ppp_data_all_ak', statement)
+        self.assertIn('drawtype', repr(self.cursor.execute.call_args_list[1].args[0]))
+        self.assertIn('ORDER BY', repr(self.cursor.execute.call_args_list[3].args[0]))
+        older = DatabaseConnection('db', 'under_ak')
+        self.assertNotIn('Unverified legacy', repr(older.table_source()))
+
+    def test_staged_source_and_search_metadata(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_ak', all_data=True)
+        source = repr(db.table_source())
+        self.assertIn('staged_2021', source)
+        self.assertIn('ppp_data_all_ak', source)
+        self.assertNotIn('Unverified legacy', source)
+        search = repr(db.sql_field_search('all-data', '2021'))
+        self.assertIn('drawtype', search)
+        self.assertIn('fundingyear', search)
+        self.assertNotIn('drawtype', repr(db.sql_field_search('data-under-150k', '2021')))
+        self.assertEqual(self.app.config['HEADERS_ALL_DATA'], ['borrowername', 'loanamount'])
+
+    def test_rejects_invalid_schema_before_connect(self):
+        for value in ('', 'public; DROP TABLE loans', 'a.b', 'x' * 64):
+            os.environ['PPP_DATASET_SCHEMA'] = value
+            with self.assertRaises(ValueError):
+                DatabaseConnection('db', 'ppp_data_all_ak', all_data=True)
+        self.assertFalse(self.connection.cursor.called)
+
+    def test_staged_global_draw_filter_does_not_require_missing_state(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        query = repr(db.get_query_body({'filter': json.dumps({'drawtype': 'Second draw'})}, ['filter'])['query'])
+        self.assertIn('drawtype', query)
+        self.assertNotIn("Identifier('state')", query)
+
+    def test_rejects_sql_in_sort_order(self):
+        with self.assertRaises(ValueError):
+            DatabaseConnection.sql_field_sort('loanamount', 'desc; DROP TABLE loans')
+
+    def test_legacy_summary_uses_existing_static_file(self):
+        response = self.app.test_client().get('/data/summary_data.json')
+        self.assertEqual(response.status_code, 200)
+        with open(Path(self.app.static_folder) / 'data' / 'summary_data.json') as file:
+            self.assertEqual(response.get_json(), json.load(file))
+        self.assertFalse(self.connection.cursor.called)
+
+    def test_staged_summary_and_failure_do_not_fall_back(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        self.cursor.fetchall.return_value = [({'state': 'AK', 'loancount': '1'},)]
+        response = self.app.test_client().get('/data/summary_data.json')
+        self.assertEqual(response.get_json(), [{'state': 'AK', 'loancount': '1'}])
+        self.assertIn('staged_2021', repr(self.cursor.execute.call_args.args[0]))
+        self.assertIn('summary_stats', repr(self.cursor.execute.call_args.args[0]))
+        self.cursor.close.assert_called()
+        self.connection.close.assert_called()
+        self.cursor.execute.side_effect = RuntimeError('missing staged table')
+        self.app.config['TESTING'] = True
+        with self.assertRaisesRegex(RuntimeError, 'missing staged table'):
+            self.app.test_client().get('/data/summary_data.json')
+
+    def test_staged_options_keep_known_labels_and_new_values(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        self.cursor.fetchone.return_value = ({'state': ['AK'], 'naicscode': ['111110', '999999']},)
+        with patch.object(DatabaseConnection, 'get_all_column_options', side_effect=AssertionError('scanned loans')):
+            response = self.app.test_client().get('/data/column_options.json')
+        options = response.get_json()
+        self.assertEqual(options['naicscode']['111110'], '111110: Soybean Farming')
+        self.assertEqual(options['naicscode']['999999'], '999999')
+        self.assertEqual(options['state'], {'AK': 'AK'})
+        self.assertIn('dataset_metadata', repr(self.cursor.execute.call_args.args[0]))
+        self.cursor.close.assert_called()
+        self.connection.close.assert_called()
+
+    def test_missing_staged_options_fails_and_closes_connection(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        self.cursor.fetchone.return_value = None
+        self.app.config['TESTING'] = True
+        with self.assertRaisesRegex(ValueError, 'metadata is missing'):
+            self.app.test_client().get('/data/column_options.json')
+        self.cursor.close.assert_called_once()
+        self.connection.close.assert_called_once()
+
+    def test_reconciliation_public_redirect_is_allowlisted_and_staged_only(self):
+        base = 'https://storage.googleapis.com/example-bucket/release-1/'
+        os.environ['PPP_RECONCILIATION_PUBLIC_BASE'] = base
+        self.app.config['TESTING'] = True
+        client = self.app.test_client()
+        with patch('routes.render_template', return_value='not found'):
+            self.assertEqual(client.get('/data-notes/reconciliation/audit.jsonl.gz').status_code, 404)
+            os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+            self.assertEqual(client.get('/data-notes/reconciliation/backup.sql').status_code, 404)
+            response = client.get('/data-notes/reconciliation/audit.jsonl.gz')
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.headers['Location'], base + 'audit.jsonl.gz')
+            for invalid in ('https://storage.googleapis.com/example-bucket/',
+                            'https://storage.googleapis.com@example.org/bucket/release/',
+                            base + '?x=1', 'http://storage.googleapis.com/bucket/release/'):
+                os.environ['PPP_RECONCILIATION_PUBLIC_BASE'] = invalid
+                with self.assertRaisesRegex(ValueError, 'Invalid reconciliation public base'):
+                    client.get('/data-notes/reconciliation/audit.jsonl.gz')
+
+
+if __name__ == '__main__':
+    unittest.main()

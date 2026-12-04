@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-02",
+  "network": "101659253",
+  "accounts_preserved": true,
+  "existing_main_unit": "PPP_970x90_Alldata",
+  "original_main_sizes": [
+    [
+      728,
+      90
+    ],
+    [
+      970,
+      90
+    ]
+  ],
+  "saved_main_sizes": [
+    [
+      728,
+      90
+    ],
+    [
+      970,
+      90
+    ],
+    [
+      320,
+      50
+    ],
+    [
+      320,
+      100
+    ]
+  ],
+  "left_rail_unit": {
+    "code": "PPP_160x600_Alldata_Left",
+    "size": [
+      160,
+      600
+    ],
+    "created": true,
+    "status": "Active",
+    "id": "23403104251"
+  },
+  "right_rail_unit": {
+    "code": "PPP_160x600_Alldata_Right",
+    "size": [
+      160,
+      600
+    ],
+    "created": true,
+    "status": "Active",
+    "id": "23403155570"
+  },
+  "actual_new_slot_delivery_verified": false,
+  "comparison": "No measured left/right winner yet; source requests exactly one session-stable variant per eligible desktop page.",
+  "existing_main_unit_id": "23079916482",
+  "readback": "Ad units list shows both new units active at160x600 and the existing main unit at320x50,320x100,728x90,970x90.",
+  "existing_300x600_unit": "23079835080 (unchanged)"
+}

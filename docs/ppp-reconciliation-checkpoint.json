@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-01",
+  "status": "preparation_only_not_reconciled_or_deployed",
+  "baseline_export": {
+    "rows": 5156851,
+    "physical_tables": 58,
+    "columns": 16,
+    "validated_years": {
+      "2020": 5156851
+    },
+    "invalid_dates": 0,
+    "invalid_column_counts": 0,
+    "private": true,
+    "temporary_export_grant_removed_and_readback_verified": true
+  },
+  "source_archive": {
+    "files": 13,
+    "raw_rows": 11468210,
+    "raw_2021_rows": 6331948,
+    "raw_2020_rows": 5136262,
+    "inventory": "app/static/data/ppp_sources_240930.json",
+    "raw_files_in_git": false
+  },
+  "preservation": "Retain entire verified curated 2020 cohort; append eligible official 2021 rows; never replace curated values from newer 2020 raw data.",
+  "content_review": {
+    "file": "app/templates/data-notes.html",
+    "sha256": "7d648ed1176e110441a933bd8fe381d43af982b78e9981689cc73f11158cbcc0",
+    "independent_reviewers": {
+      "notes_accuracy_review": "pass",
+      "notes_citation_review": "pass"
+    },
+    "support": [
+      "SBA data dictionary: ProcessingMethod/date definitions",
+      "SBA January 2021 reopening announcement: first and second draws",
+      "Historical ledger:1013 nonblank state/prefix mismatches,165 blank,299 updated states",
+      "Public versioned processing code:prospective cohort and normalization rules"
+    ],
+    "limitations": "Content review does not establish reconciliation, browser rendering, deployment or ad delivery."
+  },
+  "verification": {
+    "extension_synthetic_tests": 5,
+    "stage_synthetic_tests": 5,
+    "strict_ingest_synthetic_tests": 13,
+    "backend_synthetic_tests": 9,
+    "ui": "Incomplete after two fixture environment failures; no table/desktop/notes acceptance claim. Fake mobile320x100 banner only."
+  },
+  "remaining": [
+    "Complete full reconciliation and manual-ledger matching with sufficient scratch disk.",
+    "Execute new-schema load and verify preview with original dataset untouched.",
+    "Configure and verify GAM mobile sizes and left/right160x600 units.",
+    "Verify mobile table and ad delivery on preview.",
+    "Repository-specific release gate remains unresolved; no production promotion."
+  ],
+  "disk": {
+    "mac_available_gib_approx": 15,
+    "cloud_shell_available_gib_approx": 10,
+    "additional_full_processing_requirement": "Unmeasured; current capacity is not established sufficient. No full import/build running."
+  },
+  "share_widget": "Retained: annual usage threshold unverified."
+}

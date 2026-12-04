@@ -378,3 +378,119 @@ section {
         padding-bottom: $header-height * 0.5 + 1vh;
     }
 }
+/* The data table scrolls within the viewport, while controls stay accessible. */
+.data-ad {
+  text-align: center;
+}
+.data-ad-label {
+  display: none;
+  color: #555;
+  font-size: 0.75rem;
+}
+.data-ad.has-ad {
+  margin: 0 auto 1rem;
+}
+.data-ad.has-ad .data-ad-label {
+  display: block;
+}
+.data-ad iframe {
+  max-width: 100%;
+}
+.table-scroll-hint {
+  display: none;
+}
+.export-note {
+  margin: 0 10vw 0.5rem;
+  font-size: 0.8rem;
+  color: #555;
+}
+@media all and (max-width: 600px) {
+  [data-barba-namespace="data"] .outside {
+    width: 100%;
+    min-width: 0;
+  }
+  [data-barba-namespace="data"] .bootstrap-table,
+  [data-barba-namespace="data"] .fixed-table-container {
+    width: 100%;
+    min-width: 0;
+  }
+  [data-barba-namespace="data"] .fixed-table-body {
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  [data-barba-namespace="data"] #table:not(.card-view) {
+    min-width: 1600px;
+  }
+  [data-barba-namespace="data"] #table th {
+    min-width: 120px;
+  }
+  [data-barba-namespace="data"] #table .detailview {
+    width: calc(100vw - 36px);
+    column-count: 1;
+    overflow-wrap: anywhere;
+  }
+  [data-barba-namespace="data"] #summary {
+    width: auto;
+    height: auto;
+    margin: 0 1rem 0.5rem;
+  }
+  [data-barba-namespace="data"] .columns.columns-right {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  [data-barba-namespace="data"] .form-control.search-input {
+    width: 100%;
+  }
+  .table-scroll-hint {
+    display: block;
+    margin: 0 1rem;
+    font-size: 0.85rem;
+  }
+  .export-note {
+    margin: 0 1rem 0.5rem;
+  }
+}
+
+/* Keep the desktop rail in normal flow and leave room for the ShareThis edge widget. */
+.data-main { min-width: 0; }
+.data-main .table-content { width: 100%; }
+.data-rail { display: none; }
+.data-rail.has-ad .data-ad-label { display: block; }
+@media all and (min-width: 1280px) {
+  .data-layout.has-rail {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr);
+    grid-template-areas: "rail main";
+    gap: 24px;
+    padding: 0 16px 0 72px;
+  }
+  .data-layout.has-rail.rail-right {
+    grid-template-columns: minmax(0, 1fr) 160px;
+    grid-template-areas: "main rail";
+  }
+  .data-layout.has-rail .data-main { grid-area: main; }
+  .data-layout.has-rail .data-rail {
+    display: block;
+    grid-area: rail;
+    width: 160px;
+    padding-top: 10vh;
+    text-align: center;
+  }
+  .data-layout.has-rail .bootstrap-table {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .data-layout.has-rail #summary {
+    width: auto;
+    height: auto;
+    margin-left: 1rem;
+    margin-right: 1rem;
+  }
+  .data-layout.has-rail .source,
+  .data-layout.has-rail .note,
+  .data-layout.has-rail .export-note {
+    margin-left: 1rem;
+    margin-right: 1rem;
+  }
+}
