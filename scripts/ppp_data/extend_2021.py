@@ -121,7 +121,14 @@ def main():
                             raise ValueError('unknown approval year')
                         if row['ProcessingMethod'].strip() not in ('PPP', 'PPS'):
                             raise ValueError('unknown ProcessingMethod')
-                        money(row['InitialApprovalAmount'])
+                        try:
+                            money(row['InitialApprovalAmount'])
+                        except ValueError as exc:
+                            if year != '2020':
+                                raise
+                            issue('archived_2020_amount_review', file=name, row=n, loan=loan,
+                                  reason=str(exc),
+                                  disposition='raw 2020 amount is not imported; curated baseline is preserved')
                     except ValueError as exc:
                         year = None
                         issue('invalid_source', file=name, row=n, loan=loan, reason=str(exc))
