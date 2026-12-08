@@ -62,6 +62,7 @@
         {% include 'desktop-rail.html' %}
         <div class="data-main">
     <div class="container table-content"></div>
+    {% include 'data-banner.html' %}
     <div class="outside hidden">
 
         <div id="toolbar">
@@ -150,5 +151,6 @@
         </div>
     </div>
     <script defer src="{{ url_for('static', filename='js/data-ads.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/data-table-header.js') }}"></script>
 </div>
 {% endblock content %}

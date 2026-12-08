@@ -21,6 +21,16 @@
 		{% block head %}{% endblock %}
 
 		<meta charset="utf-8">
+		<script>
+			try {
+				var swipeDestination = sessionStorage.getItem('ppp-swipe-destination');
+				sessionStorage.removeItem('ppp-swipe-destination');
+				if (swipeDestination === location.pathname + location.search &&
+					!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+					document.documentElement.classList.add('stripe-arrival');
+				}
+			} catch (error) {}
+		</script>
 		<meta http-equiv="X-UA-Compatible" content="IE=edge">
 		<title>{% block title %}{% endblock %}</title>
 
@@ -120,6 +130,11 @@
 			<li></li>
 			<li></li>
 		</ul>
+		<script>
+			document.querySelector('ul.transition li:last-child').addEventListener('animationend', function () {
+				document.documentElement.classList.remove('stripe-arrival');
+			}, {once: true});
+		</script>
 		<!-- Colors:
 			#DC3C45
 			#EE9EA2
@@ -157,8 +172,8 @@
 			<div class="container bs-reset">
 				<div class="row align-items-center no-gutters footer-items">
 					<div class="col col-sm copyright">
-						<a class="footer-link copyright-link-full" href="https://www.linkedin.com/in/rishanmohamed/" rel="noopener" target="_blank">© 2020 Rishan</a>
-						<a class="footer-link copyright-link-short" href="https://www.linkedin.com/in/rishanmohamed/" rel="noopener" target="_blank">© 2020</a>
+						<a class="footer-link copyright-link-full" href="https://www.linkedin.com/in/rishanmohamed/" rel="noopener" target="_blank">© 2027 Rishan</a>
+						<a class="footer-link copyright-link-short" href="https://www.linkedin.com/in/rishanmohamed/" rel="noopener" target="_blank">© 2027</a>
 					</div>
 					<div class="col col-sm">
 						<a class="footer-link" href="{{ url_for('main.contact') }}">Contact</a>
