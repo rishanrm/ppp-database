@@ -49,7 +49,7 @@ class StageTests(unittest.TestCase):
 
     def test_numeric_format_validation(self):
         self.assertEqual(number(' $1,234.50 '), '1234.50')
-        for invalid in ('1,2', '$$100', '1$00'):
+        for invalid in ('1,2', '$$100', '1$00', '-1'):
             with self.subTest(value=invalid), self.assertRaises(ValueError):
                 number(invalid)
 
@@ -95,7 +95,7 @@ class StageTests(unittest.TestCase):
             self.run_build()
 
     def test_cohort_preserves_legacy_without_sba_number(self):
-        legacy = dict(self.loan, loannumber='', recordid='legacy:baseline:2')
+        legacy = dict(self.loan, loannumber='', recordid='legacy:baseline:2', jobsreported='-1')
         self.write_csv(self.canonical, LEGACY + EXTRA + ('recordid',),
                        [[legacy[k] for k in LEGACY + EXTRA + ('recordid',)]])
         self.write_report(coverage_mode='curated_2020_plus_official_2021')
@@ -106,6 +106,10 @@ class StageTests(unittest.TestCase):
         self.assertEqual(row['recordid'], 'legacy:baseline:2')
         self.assertEqual(row['loannumber'], r'\N')
         self.assertEqual(row['state'], 'AK')
+        self.assertEqual(row['jobsreported'], '-1')
+        with gzip.open(out / 'normalization.jsonl.gz', 'rt') as f:
+            audit = [json.loads(line) for line in f]
+        self.assertTrue(any(entry['field'] == 'jobsreported' and entry['new'] == '-1' for entry in audit))
         with (out / 'manual_summary_states.csv').open(newline='') as f:
             self.assertEqual(next(csv.DictReader(f)), {'recordid': 'legacy:baseline:2', 'state': 'CA'})
         sql = (out / 'load.sql').read_text()
@@ -132,6 +136,25 @@ class StageTests(unittest.TestCase):
                          ('legacy:baseline:2', r'\N', 'AK'))
         with (self.root / 'package' / 'manual_summary_states.csv').open(newline='') as f:
             self.assertEqual(next(csv.DictReader(f)), {'recordid': 'legacy:baseline:2', 'state': 'CA'})
+
+    def test_curated_ledger_pads_zip_and_resolves_duplicate_by_address(self):
+        matching = dict(self.loan, loannumber='', recordid='legacy:baseline:2', city='Other Town')
+        other = dict(matching, recordid='legacy:baseline:3', address='2 Main')
+        fields = LEGACY + EXTRA + ('recordid',)
+        self.write_csv(self.canonical, fields, [[row[k] for k in fields] for row in (matching, other)])
+        for address, output in (('1 Main', 'matched'), ('', 'ambiguous')):
+            ledger = dict(self.loan, zip='1234', address=address)
+            self.write_csv(self.ledger, [x.title() for x in LEGACY] + ['UPDATED STATE'],
+                           [[ledger[k] for k in LEGACY] + ['CA']])
+            self.write_report(coverage_mode='curated_2020_plus_official_2021',
+                              counts={'baseline_rows': 2, 'new_loans': 0})
+            if address:
+                self.run_build(output=output)
+                with (self.root / output / 'manual_summary_states.csv').open(newline='') as f:
+                    self.assertEqual(list(csv.DictReader(f)), [{'recordid': 'legacy:baseline:2', 'state': 'CA'}])
+            else:
+                with self.assertRaisesRegex(ValueError, '2 canonical matches'):
+                    self.run_build(output=output)
 
     def test_reject_row_count_mismatch(self):
         self.write_report(counts={'baseline_rows': 1, 'new_loans': 1})
