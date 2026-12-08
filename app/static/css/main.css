@@ -267,17 +267,6 @@ section {
   height: 10vh;
 }
 
-.modal-title {
-  padding-left: 2rem;
-  margin-left: auto;
-  margin-right: auto;
-  text-align: center;
-}
-
-.modal-close {
-  margin-left: 0 !important;
-}
-
 @media all and (max-width: 1450px) {
   #summary {
     margin-top: 0vw;
@@ -1327,7 +1316,6 @@ cookie-close:active {
   margin-top: 15vh;
 }
 /*# sourceMappingURL=main.css.map */
-/* The data table scrolls within the viewport, while controls stay accessible. */
 .data-ad {
   text-align: center;
 }
@@ -1345,7 +1333,8 @@ cookie-close:active {
 .data-ad iframe {
   max-width: 100%;
 }
-.table-scroll-hint {
+.table-scroll-hint,
+#loan-columns-toggle {
   display: none;
 }
 .lookup-instructions,
@@ -1368,12 +1357,7 @@ cookie-close:active {
     overflow: auto;
     -webkit-overflow-scrolling: touch;
   }
-  [data-barba-namespace="data"] #table:not(.card-view) {
-    min-width: 1600px;
-  }
-  [data-barba-namespace="data"] #table th {
-    min-width: 120px;
-  }
+
   [data-barba-namespace="data"] #table .detailview {
     width: calc(100vw - 36px);
     column-count: 1;
@@ -1392,7 +1376,95 @@ cookie-close:active {
   [data-barba-namespace="data"] .form-control.search-input {
     width: 100%;
   }
-  .table-scroll-hint {
+  .loan-lookup .fixed-table-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .loan-lookup .fixed-table-toolbar .search {
+    order: -1;
+    width: 100%;
+    margin: 0;
+  }
+  .loan-lookup .fixed-table-toolbar .bs-bars,
+  .loan-lookup .fixed-table-toolbar .columns.columns-right.btn-group,
+  .loan-lookup #toolbar,
+  .loan-lookup #resetButton {
+    width: auto;
+  }
+  .loan-lookup #toolbar {
+    display: flex;
+    gap: 0.375rem;
+  }
+  .loan-lookup .fixed-table-toolbar input,
+  .loan-lookup .fixed-table-toolbar button,
+  .loan-lookup .filter-control input,
+  .loan-lookup .filter-control select {
+    min-height: 42px;
+    font-size: 1rem;
+  }
+  .loan-lookup .fixed-table-toolbar button {
+    font-size: 0.875rem;
+  }
+  .loan-lookup button[name="toggle"] {
+    display: none;
+  }
+  .loan-lookup #loan-columns-toggle {
+    display: inline-block;
+  }
+  .loan-lookup:not(.has-full-table) .fixed-table-container {
+    height: auto;
+  }
+  .loan-lookup:not(.has-full-table) #table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .loan-lookup:not(.has-full-table) #table thead th[data-field]:not(.loan-overview-column),
+  .loan-lookup:not(.has-full-table) #table tbody tr[data-index] > td:not(.loan-overview-column):not(:first-child) {
+    display: none;
+  }
+  .loan-lookup:not(.has-full-table) #table th.detail,
+  .loan-lookup:not(.has-full-table) #table tbody tr[data-index] > td:first-child {
+    width: 38px;
+    padding: 0;
+  }
+  .loan-lookup:not(.has-full-table) #table .detail-icon {
+    display: grid;
+    min-height: 44px;
+    place-items: center;
+  }
+  .loan-lookup:not(.has-full-table) #table .loan-state {
+    width: 76px;
+  }
+  .loan-lookup:not(.has-full-table) #table .loan-amount {
+    width: 110px;
+  }
+  .loan-lookup:not(.has-full-table) #table th .th-inner,
+  .loan-lookup:not(.has-full-table) #table td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .loan-lookup:not(.has-full-table) #table th .th-inner {
+    padding: 0.4rem 1rem 0.4rem 0.375rem;
+    font-size: 0.875rem;
+    overflow-wrap: normal;
+  }
+  .loan-lookup:not(.has-full-table) #table .loan-state select {
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+    border-width: 2px;
+  }
+  .loan-lookup:not(.has-full-table) #table td.loan-name {
+    font-weight: 700;
+  }
+  .loan-lookup.has-full-table #table {
+    min-width: 1600px;
+  }
+  .loan-lookup.has-full-table #table th[data-field] {
+    min-width: 120px;
+  }
+  .loan-lookup.has-full-table .table-scroll-hint {
     display: block;
     margin: 0 1rem;
     font-size: 0.85rem;

@@ -67,13 +67,16 @@
         <div id="div-gpt-ad-1708553407593-0"></div>
     </div>
 
-    <div class="outside hidden">
+    <div class="outside loan-lookup hidden">
         <p class="lookup-instructions">Search by business name, city, or ZIP code. {% if not dataset_active %}Choose the borrower’s state to search the historical dataset.{% endif %} <a href="{{ url_for('main.data_notes') }}">See data coverage</a>.</p>
         <div id="toolbar">
             <button id="resetButton" class="btn btn-danger">Reset</button>
+            <button type="button" id="loan-columns-toggle" class="btn btn-outline-primary" aria-controls="table"
+                aria-pressed="false">Full table</button>
         </div>
 
-        <p class="table-scroll-hint">Swipe horizontally to see more columns and filters.</p>
+        <p class="table-scroll-hint">Swipe across the table for more columns and filters.</p>
+        <div id="summary" aria-live="polite"></div>
         <table id="table" data-toggle="table" data-ajax="ajaxRequest" data-buttons-align="right"
             data-buttons-class="primary" data-buttons-order="['columns', 'toggle', 'export']" data-escape="true"
             data-show-button-text="true" data-search="true" data-search-align="right"
@@ -95,15 +98,14 @@
             data-disable-control-when-search="false">
 
             <thead>
-            <div id="summary"> </div>
                 <tr>
-                    <th data-field="state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    <th data-field="state" data-class="loan-overview-column loan-state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
                     {% if dataset_active %}
                     <th data-field="drawtype" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.drawtype">Draw Type</th>
                     <th data-field="fundingyear" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.fundingyear">Funding Year</th>
                     {% endif %}
-                    <th data-field="loanamount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
-                    <th data-field="businessname" data-sortable="true" data-filter-control="input">Business Name</th>
+                    <th data-field="loanamount" data-class="loan-overview-column loan-amount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
+                    <th data-field="businessname" data-class="loan-overview-column loan-name" data-sortable="true" data-filter-control="input">Business Name</th>
                     <th data-field="address" data-sortable="true" data-filter-control="input">Address</th>
                     <th data-field="city" data-sortable="true" data-filter-control="input">City</th>
                     <th data-field="zip" data-sortable="true" data-filter-control="input">ZIP Code</th>

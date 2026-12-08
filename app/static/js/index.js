@@ -518,6 +518,12 @@ $(function() {
     $summaryResetButton.click(function () {
         $summaryTable.bootstrapTable('clearFilterControl')
     })
+    $('#loan-columns-toggle').on('click', function () {
+        var layout = this.closest('.loan-lookup');
+        var expanded = layout.classList.toggle('has-full-table');
+        this.setAttribute('aria-pressed', String(expanded));
+        $table.bootstrapTable('resetView');
+    });
 })
 
 // <!-- Navigate back to Page 1 when the results per page selection changes -->
@@ -559,6 +565,7 @@ $('#table').on('toggle.bs.table', function (cardView) {
     
 // <!-- Fix for Toggle All issue where table overlaps bottom pagination controls -->
 $('#table').on('post-body.bs.table', function (e, arg1, arg2) {
+    $table.find('.detail-icon').attr('aria-label', 'Loan details');
     $table.bootstrapTable('resetView')
 
     if (resetButtonClicked) {
