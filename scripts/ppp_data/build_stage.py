@@ -8,7 +8,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from ingest import LEGACY, EXTRA, digest, fingerprint
+from ingest import LEGACY, EXTRA, digest, fingerprint, normalize
 
 STRICT_FIELDS = LEGACY + EXTRA
 FIELDS = STRICT_FIELDS + ('recordid',)
@@ -17,23 +17,39 @@ OPTIONS = ('state', 'naicscode', 'businesstype', 'raceethnicity', 'gender', 'vet
 CODES = set('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI'.split())
 
 
-def number(value, nullable=False):
+def number(value, nullable=False, allow_negative=False):
     if nullable and value == '':
         return None
     try:
         text = value.strip()
-        if not re.fullmatch(r'\$?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?', text):
+        sign = '-?' if allow_negative else ''
+        if not re.fullmatch(sign + r'\$?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?', text):
             raise ValueError('invalid numeric value')
-        cleaned = text.lstrip('$').replace(',', '')
+        cleaned = text.replace('$', '').replace(',', '')
         d = Decimal(cleaned)
-        if not d.is_finite() or d < 0:
+        if not d.is_finite():
             raise ValueError('invalid numeric value')
         return format(d, 'f')
     except (InvalidOperation, ValueError):
         raise ValueError('invalid numeric value')
 
 
-def load_ledger(path):
+def ledger_text(value):
+    return ' '.join(value.split()).casefold()
+
+
+def curated_ledger_key(row):
+    zipcode = row['zip'].strip()
+    if re.fullmatch(r'[0-9]{3,4}', zipcode):
+        zipcode = zipcode.zfill(5)
+    values = (row['businessname'], row['lender'], normalize('loanamount', row['loanamount']),
+              normalize('dateapproved', row['dateapproved']), zipcode)
+    if not all(value.strip() for value in values):
+        raise ValueError('missing curated ledger identity field')
+    return tuple(map(ledger_text, values))
+
+
+def load_ledger(path, match_key):
     entries = {}
     with path.open(encoding='utf-8-sig', newline='') as f:
         reader = csv.DictReader(f)
@@ -49,10 +65,11 @@ def load_ledger(path):
                 continue
             if not re.fullmatch(r'[A-Z]{2}', state):
                 raise ValueError('invalid ledger state')
-            fp = fingerprint({k: row[mapped[k]] for k in LEGACY})
+            fp = match_key({k: row[mapped[k]] for k in LEGACY})
             if fp in entries:
                 raise ValueError('ambiguous ledger fingerprint')
-            entries[fp] = {'state': state, 'ledger_row': line, 'matches': []}
+            entries[fp] = {'state': state, 'ledger_row': line, 'matches': [],
+                           'address': ledger_text(row[mapped['address']])}
     return entries
 
 
@@ -112,7 +129,11 @@ def build(report_path, ledger_path, schema, output):
     if any(not isinstance(n, int) or isinstance(n, bool) or n < 0 for n in (baseline, new)) or baseline == 0:
         raise ValueError('report row counts invalid')
     expected_rows = baseline + new
-    entries = load_ledger(ledger_path)
+    mode = report.get('coverage_mode')
+    match_curated = mode == 'curated_2020_plus_official_2021'
+    match_key = curated_ledger_key if match_curated else fingerprint
+    entries = load_ledger(ledger_path, match_key)
+    ledger_names = {key[0] for key in entries} if match_curated else set()
     output.mkdir(parents=True)
     options = {k: set() for k in OPTIONS}
     codes = set(CODES)
@@ -123,7 +144,6 @@ def build(report_path, ledger_path, schema, output):
         if reader.fieldnames not in (list(STRICT_FIELDS), list(FIELDS)):
             raise ValueError('canonical headers invalid')
         cohort = reader.fieldnames == list(FIELDS)
-        mode = report.get('coverage_mode')
         if (cohort and mode != 'curated_2020_plus_official_2021') or (not cohort and mode is not None):
             raise ValueError('report coverage mode does not match canonical columns')
         writer = csv.writer(dst, lineterminator='\n')
@@ -140,18 +160,26 @@ def build(report_path, ledger_path, schema, output):
             original = dict(row)
             for field in ('loanamount', 'jobsreported'):
                 old = row[field]
-                new = number(old, nullable=field == 'jobsreported')
+                is_jobs = field == 'jobsreported'
+                try:
+                    new = number(old, nullable=is_jobs,
+                                 allow_negative=is_jobs and match_curated and not row['loannumber'])
+                except ValueError as error:
+                    raise ValueError(f'invalid {field} on canonical row {line}') from error
                 if new != old and not (new is None and old == ''):
                     audit.write(json.dumps({'recordid': row['recordid'], 'loannumber': row['loannumber'] or None, 'field': field, 'old': old, 'new': new, 'reason': 'numeric PostgreSQL transport representation', 'evidence': {'sourcefile': row['sourcefile'], 'sourcerow': row['sourcerow']}}, ensure_ascii=False) + '\n')
+                elif new and new.startswith('-'):
+                    audit.write(json.dumps({'recordid': row['recordid'], 'loannumber': None, 'field': field, 'old': old, 'new': new, 'reason': 'preserve signed jobs-reported count from the curated baseline', 'evidence': {'sourcefile': row['sourcefile'], 'sourcerow': row['sourcerow']}}, ensure_ascii=False) + '\n')
                 row[field] = new if new is not None else r'\N'
-            # Match the unchanged canonical identity using the ingest rules.
-            try:
-                fp = fingerprint(original)
-            except ValueError:
-                # Non-ledger cohort records need not satisfy fingerprint identity rules.
-                fp = None
-            if fp in entries:
-                entries[fp]['matches'].append((row['recordid'], row['loannumber'], row['state']))
+            # The historical ledger predates the official 2021 cohort.
+            if not match_curated or (not row['loannumber'] and ledger_text(row['businessname']) in ledger_names):
+                try:
+                    fp = match_key(original)
+                except ValueError:
+                    fp = None
+                if fp in entries:
+                    entries[fp]['matches'].append((row['recordid'], row['loannumber'], row['state'],
+                                                   ledger_text(row['address'])))
             for field in OPTIONS:
                 options[field].add(row[field])
             if re.fullmatch(r'[A-Z]{2}', row['state']):
@@ -166,11 +194,18 @@ def build(report_path, ledger_path, schema, output):
         writer = csv.writer(dst, lineterminator='\n')
         writer.writerow(('recordid', 'state'))
         for item in entries.values():
-            if len(item['matches']) != 1:
-                raise ValueError(f"ledger row {item['ledger_row']} has {len(item['matches'])} canonical matches")
-            recordid, loan, state = item['matches'][0]
+            matches = item['matches']
+            reason = 'preserve manually curated summary-state correction'
+            if match_curated and len(matches) > 1 and item['address']:
+                address_matches = [match for match in matches if match[3] == item['address']]
+                if len(address_matches) == 1:
+                    matches = address_matches
+                    reason += ' (matched by borrower, lender, amount, date, ZIP, and exact normalized street address)'
+            if len(matches) != 1:
+                raise ValueError(f"ledger row {item['ledger_row']} has {len(matches)} canonical matches")
+            recordid, loan, state, _ = matches[0]
             writer.writerow((recordid, item['state']))
-            audit.write(json.dumps({'recordid': recordid, 'loannumber': loan or None, 'original_state': state, 'summary_state': item['state'], 'reason': 'preserve manually curated summary-state correction', 'evidence': {'ledgerfile': ledger_path.name, 'ledgerrow': item['ledger_row'], 'ledger_sha256': ledger_hash}}, ensure_ascii=False) + '\n')
+            audit.write(json.dumps({'recordid': recordid, 'loannumber': loan or None, 'original_state': state, 'summary_state': item['state'], 'reason': reason, 'evidence': {'ledgerfile': ledger_path.name, 'ledgerrow': item['ledger_row'], 'ledger_sha256': ledger_hash}}, ensure_ascii=False) + '\n')
     if digest(canonical) != expected or digest(ledger_path) != ledger_hash:
         raise ValueError('input changed during generation')
     files = ('loans.csv', 'manual_summary_states.csv', 'normalization.jsonl.gz', 'manual_preservation.jsonl.gz')
