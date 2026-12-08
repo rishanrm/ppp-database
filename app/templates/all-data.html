@@ -71,11 +71,9 @@
         <p class="lookup-instructions">Search by business name, city, or ZIP code. {% if not dataset_active %}Choose the borrower’s state to search the historical dataset.{% endif %} <a href="{{ url_for('main.data_notes') }}">See data coverage</a>.</p>
         <div id="toolbar">
             <button id="resetButton" class="btn btn-danger">Reset</button>
-            <button type="button" id="loan-columns-toggle" class="btn btn-outline-primary" aria-controls="table"
-                aria-pressed="false">Full table</button>
         </div>
 
-        <p class="table-scroll-hint">Swipe across the table for more columns and filters.</p>
+        <p class="table-scroll-hint">Swipe left or right for more columns and filters.</p>
         <div id="summary" aria-live="polite"></div>
         <table id="table" data-toggle="table" data-ajax="ajaxRequest" data-buttons-align="right"
             data-buttons-class="primary" data-buttons-order="['columns', 'toggle', 'export']" data-escape="true"
@@ -89,7 +87,7 @@
             data-remember-order="true" data-show-columns="true" data-show-columns-search="true"
             data-show-columns-toggle-all="true" data-show-header="true" data-show-footer="false"
             data-show-fullscreen="false" data-show-refresh="false" data-show-toggle="true" data-smart-display="true"
-            data-undefined-text="Unanswered" data-virtual-scroll="true" data-addrbar="false" data-show-export="true" data-export-types="['csv']"
+            data-undefined-text="Unanswered" data-addrbar="false" data-show-export="true" data-export-types="['csv']"
             data-export-data-type="basic" data-filter-control="true" data-show-search-clear-button="true"
             data-show-print="false" data-reorderable-columns="false"
             data-header-style="headerStyle" data-toolbar="#toolbar" data-detail-view="true"
@@ -99,13 +97,13 @@
 
             <thead>
                 <tr>
-                    <th data-field="state" data-class="loan-overview-column loan-state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    <th data-field="businessname" data-class="loan-name" data-sortable="true" data-filter-control="input">Business Name</th>
+                    <th data-field="state" data-class="loan-state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    <th data-field="loanamount" data-class="loan-amount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
                     {% if dataset_active %}
                     <th data-field="drawtype" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.drawtype">Draw Type</th>
                     <th data-field="fundingyear" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.fundingyear">Funding Year</th>
                     {% endif %}
-                    <th data-field="loanamount" data-class="loan-overview-column loan-amount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
-                    <th data-field="businessname" data-class="loan-overview-column loan-name" data-sortable="true" data-filter-control="input">Business Name</th>
                     <th data-field="address" data-sortable="true" data-filter-control="input">Address</th>
                     <th data-field="city" data-sortable="true" data-filter-control="input">City</th>
                     <th data-field="zip" data-sortable="true" data-filter-control="input">ZIP Code</th>

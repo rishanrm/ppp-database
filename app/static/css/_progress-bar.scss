@@ -11,3 +11,20 @@
   background: linear-gradient(to top, $bs-red, $bs-blue);
   z-index: 1011;
 }
+
+@media all and (max-width: 600px) {
+  html {
+    scroll-snap-type: none;
+    scrollbar-width: thin;
+  }
+  html::-webkit-scrollbar {
+    width: 3px;
+  }
+  html::-webkit-scrollbar-thumb {
+    background: rgba(30, 60, 90, 0.42);
+    border-radius: 4px;
+  }
+  #progressbar {
+    display: none;
+  }
+}
