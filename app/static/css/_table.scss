@@ -399,6 +399,7 @@ section {
 .table-scroll-hint {
   display: none;
 }
+.lookup-instructions,
 .export-note {
   margin: 0 10vw 0.5rem;
   font-size: 0.8rem;
@@ -447,6 +448,7 @@ section {
     margin: 0 1rem;
     font-size: 0.85rem;
   }
+  .lookup-instructions,
   .export-note {
     margin: 0 1rem 0.5rem;
   }
@@ -489,6 +491,7 @@ section {
   }
   .data-layout.has-rail .source,
   .data-layout.has-rail .note,
+  .data-layout.has-rail .lookup-instructions,
   .data-layout.has-rail .export-note {
     margin-left: 1rem;
     margin-right: 1rem;

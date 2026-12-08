@@ -82,6 +82,9 @@
         </div>
     </div>
 
+    <div id="data-layout" class="data-layout">
+        {% include 'desktop-rail.html' %}
+        <div class="data-main">
     <div class="container table-content"></div>
     <div class="outside hidden">
 
@@ -168,5 +171,8 @@
             <span class="header-asterisk">**</span> Refers to loans for which Jobs Reported was 0 or blank
         </div>
     </div>
+        </div>
+    </div>
+    <script defer src="{{ url_for('static', filename='js/data-ads.js') }}"></script>
 </div>
 {% endblock content %}
