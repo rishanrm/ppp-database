@@ -20,13 +20,53 @@ var indexJS = $("script[src*='" + 'index.js' + "']")
 
 sessionStorage.setItem("visitedHome", false)
 
+function crossesDataPageBoundary(destination) {
+    var adPages = ['/all-data', '/summary-stats'];
+    return adPages.includes(location.pathname.replace(/\/$/, '')) ||
+        adPages.includes(destination.pathname.replace(/\/$/, ''));
+}
+
+var swipeNavigation = false;
+document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+        event.shiftKey || event.altKey || !window.gsap ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    var link = event.target.closest('a[href]');
+    if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+    var destination = new URL(link.href);
+    var pages = ['/', '/all-data', '/summary-stats', '/data-notes', '/about', '/contact', '/privacy', '/terms'];
+    if (destination.origin !== location.origin || destination.hash ||
+        destination.href === location.href || !pages.includes(destination.pathname) ||
+        !crossesDataPageBoundary(destination)) return;
+
+    // The ad pages still get a fresh document so their slots and table state
+    // initialize once. Carry the second half of the swipe across navigation.
+    event.preventDefault();
+    if (swipeNavigation) return;
+    swipeNavigation = true;
+    document.documentElement.classList.remove('stripe-arrival');
+    gsap.to('ul.transition li', {
+        duration: 0.32, scaleY: 1, transformOrigin: 'bottom right', stagger: 0.06,
+        onComplete: function () {
+            try {
+                sessionStorage.setItem('ppp-swipe-destination', destination.pathname + destination.search);
+            } catch (error) {}
+            location.assign(destination.href);
+        }
+    });
+}, true);
+
+window.addEventListener('pageshow', function (event) {
+    if (!event.persisted || !swipeNavigation) return;
+    swipeNavigation = false;
+    gsap.set('ul.transition li', {clearProps: 'transform,transformOrigin'});
+});
+
 barba.init({
     // Search and summary pages own GPT slots and table state.
     prevent: function({ href }) {
-        var destination = new URL(href, window.location.href);
-        var adPages = ["/all-data", "/summary-stats"];
-        return adPages.includes(window.location.pathname.replace(/\/$/, "")) ||
-            adPages.includes(destination.pathname.replace(/\/$/, ""));
+        return crossesDataPageBoundary(new URL(href, window.location.href));
     },
     sync: true,
     transitions: [{

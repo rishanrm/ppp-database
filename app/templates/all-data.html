@@ -62,10 +62,7 @@
         {% include 'desktop-rail.html' %}
         <div class="data-main">
     <div class="container table-content"></div>
-    <div id="data-ad" class="data-ad">
-        <span class="data-ad-label">Advertisement</span>
-        <div id="div-gpt-ad-1708553407593-0"></div>
-    </div>
+    {% include 'data-banner.html' %}
 
     <div class="outside loan-lookup hidden">
         <p class="lookup-instructions">Search by business name, city, or ZIP code. {% if not dataset_active %}Choose the borrower’s state to search the historical dataset.{% endif %} <a href="{{ url_for('main.data_notes') }}">See data coverage</a>.</p>
@@ -135,5 +132,6 @@
         </div>
     </div>
     <script defer src="{{ url_for('static', filename='js/data-ads.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/data-table-header.js') }}"></script>
 </div>
 {% endblock content %}
