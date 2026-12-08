@@ -21,11 +21,12 @@ var indexJS = $("script[src*='" + 'index.js' + "']")
 sessionStorage.setItem("visitedHome", false)
 
 barba.init({
-    // The data page owns a GPT slot and table state; reload at its boundaries.
+    // Search and summary pages own GPT slots and table state.
     prevent: function({ href }) {
         var destination = new URL(href, window.location.href);
-        return window.location.pathname.replace(/\/$/, "") === "/all-data" ||
-            destination.pathname.replace(/\/$/, "") === "/all-data";
+        var adPages = ["/all-data", "/summary-stats"];
+        return adPages.includes(window.location.pathname.replace(/\/$/, "")) ||
+            adPages.includes(destination.pathname.replace(/\/$/, ""));
     },
     sync: true,
     transitions: [{

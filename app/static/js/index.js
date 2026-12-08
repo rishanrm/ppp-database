@@ -48,8 +48,6 @@ function getColumnNames() {
 
     if (request.status === 200) {
         colOptions = JSON.parse(request.responseText);
-        colOptions.drawtype = {"First draw": "First draw", "Second draw": "Second draw", "Unverified legacy": "Unverified legacy"};
-        colOptions.fundingyear = {"2020": "2020", "2021": "2021", "Unverified": "Unverified"};
     }
 }
 getColumnNames()
@@ -333,6 +331,10 @@ function getOrderedData() {
             "dateapproved": "Date Approved",
             "lender": "Lender",
             "cd": "House District"
+        }
+        if (!colOptions.drawtype || !colOptions.fundingyear) {
+            delete orderedData.drawtype;
+            delete orderedData.fundingyear;
         }
     } else if(page.includes('data-150k-and-up')) {
         orderedData = {

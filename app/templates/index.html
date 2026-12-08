@@ -1,8 +1,8 @@
 {% extends 'layout.html' %}
 
 {% block head %}
-<link rel="canonical" href="https://pppdata.us" />
-<meta name="description" content="Easily search and sort all data on SBA Paycheck Protection Program small business loan recipients. Search by state, org, race, gender, and more."/>
+<link rel="canonical" href="https://pppdata.us/" />
+<meta name="description" content="Look up Paycheck Protection Program loan recipients by business name or location, and explore state-level PPP loan statistics."/>
 {% endblock %}
 
 {% block title %}Paycheck Protection Program Loan Database{% endblock %}
@@ -55,7 +55,7 @@
                 <div class="right">
                     <div class="right-nav">
                         <ul class="list-group right-text">
-                            <li class="nav-item"><a class="nav-link" href="{{ url_for('main.all_data') }}" alt="Broken Home Link" title="PPP Loan Data">Loan Data</a></li>
+                            <li class="nav-item"><a class="nav-link" href="{{ url_for('main.all_data') }}" alt="Broken Home Link" title="PPP Loan Lookup">PPP Loan Lookup</a></li>
                             <li class="nav-item"><a class="nav-link" href="{{ url_for('main.summary_stats') }}" alt="Broken Summary Stats Link" title="PPP Summary Stats">Summary Stats</a></li>
                             <li class="nav-item"><a class="nav-link" href="{{ url_for('main.about') }}" alt="Broken Home Link" title="About">About</a></li>
                         </ul>

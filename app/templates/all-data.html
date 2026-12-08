@@ -3,10 +3,10 @@
 {% block head %}
 <link rel="canonical" href="https://pppdata.us/all-data" />
 <meta name="description"
-    content="Search and sort PPP loan records by borrower, geography, draw type, funding year and more." />
+    content="Look up Paycheck Protection Program (PPP) loans by business name, state, city, or ZIP code." />
 {% endblock %}
 
-{% block title %}Search the PPP Loan Database{% endblock %}
+{% block title %}PPP Loan Lookup by Business Name, State or ZIP{% endblock %}
 
 {% block content %}
 
@@ -29,55 +29,10 @@
     }
 </script>
 
-<script async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js"></script>
-<script>
-window.googletag = window.googletag || {cmd: []};
-var dataRailPlacement = null;
-if (window.matchMedia('(min-width: 1280px)').matches) {
-    try {
-        dataRailPlacement = sessionStorage.getItem('ppp-data-rail-placement');
-        if (dataRailPlacement !== 'left' && dataRailPlacement !== 'right') {
-            dataRailPlacement = Math.random() < 0.5 ? 'left' : 'right';
-            sessionStorage.setItem('ppp-data-rail-placement', dataRailPlacement);
-        }
-    } catch (error) {
-        dataRailPlacement = 'right';
-    }
-}
-googletag.cmd.push(function() {
-    var mapping = googletag.sizeMapping()
-        .addSize([970, 0], [[970, 90], [728, 90]])
-        .addSize([728, 0], [[728, 90]])
-        .addSize([320, 0], [[320, 100], [320, 50]])
-        .addSize([0, 0], [])
-        .build();
-    var slot = googletag.defineSlot('/101659253/PPP_970x90_Alldata', [[970, 90], [728, 90], [320, 100], [320, 50]], 'div-gpt-ad-1708553407593-0')
-        .defineSizeMapping(mapping).addService(googletag.pubads());
-    var railSlot = null;
-    if (dataRailPlacement) {
-        var railUnit = dataRailPlacement === 'left' ? 'PPP_160x600_Alldata_Left' : 'PPP_160x600_Alldata_Right';
-        var railMapping = googletag.sizeMapping().addSize([1280, 0], [[160, 600]]).addSize([0, 0], []).build();
-        railSlot = googletag.defineSlot('/101659253/' + railUnit, [160, 600], 'data-rail-slot')
-            .defineSizeMapping(railMapping).addService(googletag.pubads());
-    }
-    googletag.pubads().addEventListener('slotRenderEnded', function(event) {
-        if (event.slot === slot) {
-            document.getElementById('data-ad').classList.toggle('has-ad', !event.isEmpty);
-        } else if (event.slot === railSlot) {
-            document.getElementById('data-rail').classList.toggle('has-ad', !event.isEmpty);
-            if (event.isEmpty) document.getElementById('data-layout').classList.remove('has-rail');
-        }
-    });
-    googletag.pubads().enableSingleRequest();
-    googletag.pubads().collapseEmptyDivs();
-    googletag.enableServices();
-});
-</script>
-
 <div class="changing-content" data-barba="container" data-barba-namespace="data">
 
     <div class="header">
-        <h1 class="header-text">PPP Loan Data</h1>
+        <h1 class="header-text">PPP Loan Lookup</h1>
     </div>
     <input type="checkbox" class="openSidebarMenu" id="openSidebarMenu" onclick="sidebarMenuClick()">
     <label for="openSidebarMenu" class="sidebarIconToggle">
@@ -104,10 +59,7 @@ googletag.cmd.push(function() {
     </div>
 
     <div id="data-layout" class="data-layout">
-        <aside id="data-rail" class="data-rail" aria-label="Advertisement">
-            <span class="data-ad-label">Advertisement</span>
-            <div id="data-rail-slot"></div>
-        </aside>
+        {% include 'desktop-rail.html' %}
         <div class="data-main">
     <div class="container table-content"></div>
     <div id="data-ad" class="data-ad">
@@ -116,6 +68,7 @@ googletag.cmd.push(function() {
     </div>
 
     <div class="outside hidden">
+        <p class="lookup-instructions">Search by business name, city, or ZIP code. {% if not dataset_active %}Choose the borrower’s state to search the historical dataset.{% endif %} <a href="{{ url_for('main.data_notes') }}">See data coverage</a>.</p>
         <div id="toolbar">
             <button id="resetButton" class="btn btn-danger">Reset</button>
         </div>
@@ -145,8 +98,10 @@ googletag.cmd.push(function() {
             <div id="summary"> </div>
                 <tr>
                     <th data-field="state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    {% if dataset_active %}
                     <th data-field="drawtype" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.drawtype">Draw Type</th>
                     <th data-field="fundingyear" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.fundingyear">Funding Year</th>
+                    {% endif %}
                     <th data-field="loanamount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
                     <th data-field="businessname" data-sortable="true" data-filter-control="input">Business Name</th>
                     <th data-field="address" data-sortable="true" data-filter-control="input">Address</th>
@@ -179,14 +134,6 @@ googletag.cmd.push(function() {
     </div>
         </div>
     </div>
-    <script>
-        googletag.cmd.push(function() {
-            if (dataRailPlacement) {
-                document.getElementById('data-layout').classList.add('has-rail', 'rail-' + dataRailPlacement);
-            }
-            googletag.display('div-gpt-ad-1708553407593-0');
-            if (dataRailPlacement) googletag.display('data-rail-slot');
-        });
-    </script>
+    <script defer src="{{ url_for('static', filename='js/data-ads.js') }}"></script>
 </div>
 {% endblock content %}
