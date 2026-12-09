@@ -1,12 +1,5 @@
-var firstPageLoadRequest = true
 var requestCount = 0
-var initialConditions = true
-var requestParams
-var initialSortColumn = 'loanamount'
 var initialFilterColumn = 'state'
-var defaultFilterValue = 'AK'
-var initialFilterValue
-var initialStateAddition
 var resetButtonClicked = false
 var page = window.location.pathname.split('/')[1]
 var $table = $('#table')
@@ -19,39 +12,27 @@ if ($.fn.bootstrapTable.defaults.exportOptions) {
 var $summaryTable = $('#summary-table')
 var $resetButton = $('#resetButton')
 var $summaryResetButton = $('#summaryResetButton')
-var stateList = ['AE','AK','AL','AR','AS','AZ','CA','CO','CT','DC'
-                ,'DE','FL','GA','GU','HI','IA','ID','IL','IN','KS'
-                ,'KY','LA','MA','MD','ME','MI','MN','MO','MP','MS'
-                ,'MT','NC','ND','NE','NH','NJ','NM','NV','NY','OH'
-                ,'OK','OR','PA','PR','RI','SC','SD','TN','TX','UT'
-                ,'VA','VI','VT','WA','WI','WV','WY']
+var initialFilterValue = $table.attr('data-initial-state') || 'AK'
+var colOptions = {}
+var cdOptions = {}
 
-for (let i = 0; i < 10; i++) {
-    callTable(i)
+if ($table.length) {
+    fetch('/data/column_options.json')
+        .then(function (response) {
+            if (!response.ok) throw new Error('Lookup options request failed');
+            return response.json();
+        })
+        .then(function (options) {
+            colOptions = options;
+            getOrderedData();
+            updateCdOptions(initialFilterValue, '');
+            $table.bootstrapTable();
+        })
+        .catch(function () {
+            document.getElementById('lookup-error').hidden = false;
+            document.querySelector('.pre-table-spinner-container').hidden = true;
+        });
 }
-
-function callTable(i) {
-    setTimeout(function() {
-        $table.bootstrapTable();
-        $summaryTable.bootstrapTable();
-    }, 2000 * i);
-}
-
-// <!-- Get column options -->
-var colOptions;
-var cdOptions = {};
-
-function getColumnNames() {
-    var request = new XMLHttpRequest();
-    request.open('GET', '/data/column_options.json', false);  // `false` makes the request synchronous
-    request.send(null);
-
-    if (request.status === 200) {
-        colOptions = JSON.parse(request.responseText);
-    }
-}
-getColumnNames()
-updateCdOptions(initialFilterValue, '')
 
 function updateCdOptions(state, cd) {
     var updatedOptionsHtml
@@ -75,143 +56,33 @@ function updateCdOptions(state, cd) {
     }
 }
 
-// <!-- Get user state from IP-->
-var getUserState = new Promise((resolve, reject) => {
-    if (firstPageLoadRequest) {
-        var ipAddress = "";
-        const key = 'sn6uiu8fba471e'
-
-        // <!-- Get IP Address -->
-        $.getJSON("https://api.ipify.org?format=json", function(data) { 
-            ipAddress = data.ip
-            $("#location").html(ipAddress);
-        })
-
-        // <!-- Get location -->
-        const ipUrl = `https://api.ipregistry.co/${ipAddress}?key=${key}`
-        try {
-            fetch(ipUrl)
-            .then(resp => {
-                return resp.text();
-            })
-            .then(function(data) {
-                var obj = JSON.parse(data);
-                const stateCode = obj.location.region.code;
-                initialFilterValue = stateCode.substr(stateCode.length - 2);
-                resolve(initialFilterValue);
-            })
-            .catch(error => {
-                reject(error)
-            })
-        }
-        catch(error) {
-            reject(error)
-        }
-    } else {
-        resolve(initialFilterValue)
-    }
-})
-
-// <!-- Get data -->
 function ajaxRequest(params) {
+    var actualInputValues = {};
+    Object.keys(orderedData).forEach(function (column) {
+        var value = $table.find('.bootstrap-table-filter-control-' + column).val();
+        if (value) actualInputValues[column] = value;
+    });
 
-    getUserState
-    .then(function(userStateFromIP) {
-        initialFilterValue = userStateFromIP
-    })
-    .catch(() => {
-        initialFilterValue = defaultFilterValue;
-    })
-    .then(value => {
-
-        // <!-- Ensure state from IP is among the state options -->
-        if (!stateList.includes(initialFilterValue)) {
-            initialFilterValue = defaultFilterValue
-        }
-
-        // <!-- Set the state dropdown value to the user's state -->
-        if (firstPageLoadRequest) {
-            $('select[class*="bootstrap-table-filter-control-' + 'state' + '"]').val(initialFilterValue);
-            firstPageLoadRequest = false;
-        }
-    })
-    .then(value => {
-
-        // <!-- Get column inputs on the HTML page -->
-        var actualInputValues = {}
-        var columns = Object.keys(orderedData)
-        for (column of columns) {
-            var openFieldVal = $("#table").find("input.form-control.bootstrap-table-filter-control-" + column).val()
-            if (openFieldVal != undefined && openFieldVal != '') {
-                actualInputValues[column] = openFieldVal
-            } else {
-                var selectionVal = $('select[class*="bootstrap-table-filter-control-' + column + '"]').val();
-                if (selectionVal != undefined && selectionVal != '') {
-                    actualInputValues[column] = selectionVal
-                }
-            }
-        }
-        updateCdOptions(actualInputValues['state'], actualInputValues['cd'])
-        params.data.filter = JSON.stringify(actualInputValues)
-
-        // <!-- Get global search box input on the HTML page -->
-        var searchValue = document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-toolbar .search input").value
-        if (searchValue != '') {
-            params.data.search = searchValue
-        } else {
-            delete params.data.search
-        }
-
-        // <!-- Determine if state selection in the table has been changed -->
-        $('select[class*="bootstrap-table-filter-control-state"]').each(function(i) {
-
-            // State found
-            if ($(this).children('option[selected="selected"]').length != 0) {
-
-                // New state has been selected
-                if ($(this).children('option[selected="selected"]').attr('value') != initialFilterValue) {
-                    initialConditions = false;
-                }
-            } else {
-                // 'No state' option has been selected
-                initialConditions = false;
-            }
+    if (requestCount === 0) {
+        actualInputValues.state = initialFilterValue;
+        $table.find('.bootstrap-table-filter-control-state').val(initialFilterValue);
+        params.data.sort = 'loanamount';
+        params.data.order = 'desc';
+        params.data.offset = 0;
+        $('button[name="toggle"]').contents().filter(function () {
+            return this.nodeType === Node.TEXT_NODE;
+        }).last().each(function () {
+            if (this.data === ' Toggle') this.data = ' Show card view';
         });
-        var url = '/data'
+    }
+    updateCdOptions(actualInputValues.state, actualInputValues.cd || '');
+    params.data.filter = JSON.stringify(actualInputValues);
+    var searchValue = $('.loan-lookup .fixed-table-toolbar .search input').val();
+    if (searchValue) params.data.search = searchValue;
+    else delete params.data.search;
 
-        if (requestCount == 0) {
-
-            // Customize toggle switch text
-            var toggleText = $('button[name ="toggle"]').contents().filter(function() {
-                return this.nodeType == Node.TEXT_NODE;
-            })
-            if (toggleText.prevObject[1].data === ' Toggle') {
-                toggleText.prevObject[1].data = " Show card view"
-            }
-
-            // Change request params for initial table load
-            requestParams = 'search=&sort='
-                            + initialSortColumn
-                            + '&order=desc&offset=0&limit=10&filter=%7B%22'
-                            + initialFilterColumn
-                            + '%22%3A%22'
-                            + initialFilterValue
-                            + '%22%7D'
-        } else {
-            if (initialConditions){
-                if ($.param(params.data).includes('filter')){
-                    initialStateAddition = '%2C%22' + initialFilterColumn + '%22%3A%22' + initialFilterValue + '%22'
-                    requestParams = $.param(params.data).substring(0, $.param(params.data).length - 3) + initialStateAddition + $.param(params.data).substring($.param(params.data).length - 3, $.param(params.data).length);
-                } else {
-                    initialStateAddition = '&filter=%7B%22' + initialFilterColumn + '%22%3A%22' + initialFilterValue + '%22%7D'
-                    requestParams = $.param(params.data) + initialStateAddition;
-                }
-            } else {
-                requestParams = $.param(params.data)
-            }
-        }
-        $.get(url + '?' + 'page=' + page + '&' + requestParams)
-        
+    requestCount++;
+    $.get('/data/', Object.assign({page: page}, params.data))
         .then(function (res) {
             params.success(res)
             var thisTerm
@@ -247,23 +118,14 @@ function ajaxRequest(params) {
                     jobsTotal = '¯\\_(ツ)_/¯'
                 }
                 jobsTotal = numberWithCommas(jobsTotal)
-                var paramsStateIdentifier = 'state%22%3A%22'
-                if (requestParams.includes(paramsStateIdentifier)) {
-                    var stateIndex = requestParams.indexOf("state%22%3A%22") + paramsStateIdentifier.length;
-                    stateSelected = requestParams.substring(stateIndex, stateIndex + 2);
-                } else {
-                    stateSelected = ''
-                }
-
+                stateSelected = actualInputValues.state || ''
                 var summary = ('<span class=\'summary-intro\'>THE GIST:</span> ' + thisTerm + ' <span class=\'summary-var\'>' + loanCountTerm + ' ' + stateSelected + ' ' + loanTerm + ' </span>received <span class=\'summary-var\'>' + loanTotal + '</span> in PPP funds and reported <span class=\'summary-var\'>' + jobsTotal + '</span> ' + jobsString + '.<span class="header-asterisk">*</span>')
             }
             var summaryDiv = document.getElementById("summary");
             summaryDiv.innerHTML = summary;
-        });
-        requestCount++;
-    })
-};
-    
+        }).fail(params.error);
+}
+
 function numberWithCommas(x) {
     return x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
@@ -374,7 +236,6 @@ function getOrderedData() {
         }
     }
 }
-getOrderedData()
 
 function getOrderedColumns() {
     return Object.values(orderedData)
@@ -499,7 +360,6 @@ function totalCurrencySort(a, b, rowA, rowB) {
 $(function() {
     $resetButton.click(function () {
         requestCount = 0
-        initialConditions = true
         resetButtonClicked = true
 
         document.querySelector("[data-barba-namespace='data'] .outside .fixed-table-toolbar .search input").value = ''
@@ -645,10 +505,6 @@ $('.cookie-close').click(function () {
 
 // Hide initial page loader
 $('#table').on('load-success.bs.table', function () {
-    document.querySelector(".pre-table-spinner").style.display = "none";
-});
-
-$('#summary-table').on('load-success.bs.table', function () {
     document.querySelector(".pre-table-spinner").style.display = "none";
 });
 

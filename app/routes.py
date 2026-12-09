@@ -2,11 +2,13 @@ import json
 import os
 import re
 
+from contextlib import closing
 from flask import abort, current_app, jsonify, render_template, request, Blueprint, url_for, flash, redirect, send_file, send_from_directory
 
 from get_data import Data
 from database import DatabaseConnection, dataset_schema
 from forms import ContactForm
+from locations import STATE_NAMES
 from send_email import Email
 
 main = Blueprint('main', __name__)
@@ -27,11 +29,27 @@ def index():
 
 @main.route("/all-data")
 def all_data():
-    return render_template("all-data.html", data="", headers=current_app.config["HEADERS_ALL_DATA"], dataset_active=dataset_schema() is not None)
+    requested_state = request.args.get('state', '').strip().upper()
+    region = request.headers.get('X-Appengine-Region', '').upper()
+    initial_state = 'AK'
+    if requested_state in STATE_NAMES:
+        initial_state = requested_state
+    elif request.headers.get('X-Appengine-Country') == 'US' and region in STATE_NAMES:
+        initial_state = region
+    return render_template('all-data.html', initial_state=initial_state,
+                           dataset_active=dataset_schema() is not None)
 
 @main.route("/summary-stats")
 def summary_stats():
-    return render_template("summary-stats.html", data="", headers=current_app.config["HEADERS_DATA_SUMMARY"])
+    schema = dataset_schema()
+    if schema:
+        rows = dataset_summary_rows()
+    else:
+        with open(os.path.join(current_app.static_folder, 'data', 'summary_data.json'), encoding='utf-8') as source:
+            rows = json.load(source)
+    return render_template('summary-stats.html', summary_rows=rows,
+                           states=sorted(STATE_NAMES.items(), key=lambda item: item[1]),
+                           dataset_active=schema is not None)
 
 @main.route("/data-notes")
 def data_notes():
@@ -67,16 +85,10 @@ def data_notes_download():
     return send_file(path, as_attachment=True)
 
 @main.route("/all-data-test")
-def all_data_test():
-    return render_template("all-data-test.html", data="", headers=current_app.config["HEADERS_ALL_DATA"])
-
 @main.route("/data-under-150k")
-def data_under_150k():
-    return render_template('data-under-150k.html', data="", headers=current_app.config["HEADERS_UNDER_150K"])
-
 @main.route("/data-150k-and-up")
-def data_150k_and_up():
-    return render_template("data-150k-and-up.html", data="", headers=current_app.config["HEADERS_150K_AND_UP"])
+def legacy_lookup_redirect():
+    return redirect(url_for('main.all_data'), code=301)
 
 @main.route("/about")
 def about():
@@ -105,14 +117,14 @@ def data():
 
 @main.route('/data/summary_data.json')
 def summary_data():
-    schema = dataset_schema()
-    if schema is None:
+    if dataset_schema() is None:
         return send_from_directory(current_app.static_folder, 'data/summary_data.json')
-    db = DatabaseConnection(current_app.config['DB_NAME_ROOT_ALL_DATA'], 'summary_stats', all_data=True)
-    try:
-        return jsonify(db.fetch_dataset_summary())
-    finally:
-        db.close()
+    return jsonify(dataset_summary_rows())
+
+
+def dataset_summary_rows():
+    with closing(DatabaseConnection(current_app.config['DB_NAME_ROOT_ALL_DATA'], 'summary_stats', all_data=True)) as db:
+        return db.fetch_dataset_summary()
 
 @main.route('/data/column_options.json')
 def column_options():

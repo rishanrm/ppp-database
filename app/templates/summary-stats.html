@@ -1,33 +1,36 @@
 {% extends 'layout.html' %}
+{% set page_description = 'Compare PPP loan counts, approved amounts, and reported jobs by state. Open the borrower lookup for any state or territory.' %}
 
 {% block head %}
 <link rel="canonical" href="https://pppdata.us/summary-stats" />
-<meta name="description"
-    content="See PPP loan data aggregated at the state level. Sort by total loans awarded, average loan size, jobs reported, and more." />
+
 {% endblock %}
 
-{% block title %}State-Level PPP Loan Data{% endblock %}
+{% block title %}PPP Loans by State: Counts, Amounts and Jobs{% endblock %}
 
 {% block content %}
 
 <script type="application/ld+json">
-        {
-            "@context":"https://schema.org/",
-            "@type":"Dataset",
-            "name": "State-Level Paycheck Protection Program Loan Data",
-            "description": "Complete set of state-level aggregated data on the recipients of Paycheck Protection Program loans",
-            "alternateName": ["State-Level PPP Loan Data", "PPP Data for All Loans at the State Level"],
-            "creator": [
-                {
-                    "@type": "Organization",
-                    "sameAs": "http://ror.org/015t55b95",
-                    "name": "Small Business Administration"
-                }
-            ],
-            "url": "https://home.treasury.gov/policy-issues/cares-act/assistance-for-small-businesses/sba-paycheck-protection-program-loan-level-data",
-            "license":"http://creativecommons.org/publicdomain/zero/1.0/"
-        }
-    </script>
+{
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    "@id": "https://pppdata.us/summary-stats#dataset",
+    "url": "https://pppdata.us/summary-stats",
+    "name": "PPP Loan Statistics by State",
+    "description": "PPP loan counts, amounts and reported jobs aggregated by state and territory, with documented state reconciliation.",
+    "temporalCoverage": {{ ('2020/2021' if dataset_active else '2020') | tojson }},
+    "spatialCoverage": {"@type": "Country", "name": "United States"},
+    "creator": {"@type": "GovernmentOrganization", "name": "U.S. Small Business Administration"},
+    "publisher": {"@type": "Organization", "name": "PPP Data", "url": "https://pppdata.us/"},
+    "isBasedOn": "https://data.sba.gov/dataset/ppp-foia",
+    "distribution": {
+        "@type": "DataDownload",
+        "encodingFormat": "application/json",
+        "contentUrl": "https://pppdata.us/data/summary_data.json"
+    },
+    "subjectOf": {"@type": "WebPage", "url": "https://pppdata.us/data-notes"}
+}
+</script>
 
 <div class="changing-content" data-barba="container" data-barba-namespace="summary-stats">
 
@@ -52,26 +55,23 @@
         </div>
     </div>
 
-    <div class="text-center text-primary pre-table-spinner-container">
-        <div class="spinner-grow pre-table-spinner" role="status">
-            <span class="sr-only">Loading...</span>
-        </div>
-    </div>
-
     <div id="data-layout" class="data-layout">
         {% include 'desktop-rail.html' %}
         <div class="data-main">
     <div class="container table-content"></div>
     {% include 'data-banner.html' %}
-    <div class="outside hidden">
+    <div class="lookup-guide px-3 mx-auto">
+        <p>Compare PPP loan counts, approved amounts, and reported jobs by state or territory. Counts represent loan records. State totals reflect the adjustments in our <a href="{{ url_for('main.data_notes') }}">data methodology</a>.</p>
+    </div>
+    <div class="outside">
 
         <div id="toolbar">
             <button id="summaryResetButton" class="btn btn-danger">Reset</button>
         </div>
 
+        <div class="summary-table-shell">
         <table id="summary-table"
             data-toggle="table"
-            data-url="data/summary_data.json"
             data-buttons-align="right"
             data-buttons-class="primary"
             data-buttons-order="['columns', 'toggle', 'print', 'export']"
@@ -133,8 +133,26 @@
                     <th data-field="avgloansizenojobs"  data-sortable="true" data-sorter="numericOnly" data-footer-formatter=sumFooterAvgLoan             data-filter-control="input"                           >Avg $ / Loan Reporting No Jobs<span class="header-asterisk">**</span></th>
                 </tr>
             </thead>
-            <tbody></tbody>
+            <tbody>
+                {% for row in summary_rows %}
+                <tr>
+                    {% for field in ('state', 'loancount', 'totaljobs', 'totalloanamount', 'avgloansize', 'jobsperloan', 'dollarsperjob', 'loancountnojobs', 'totalloansnojobs', 'avgloansizenojobs') %}
+                    <td>{{ row[field] if row[field] is not none else '' }}</td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
         </table>
+        </div>
+
+        <details class="lookup-guide px-3 mx-auto mt-3" id="state-lookup" open>
+            <summary>Browse PPP loan recipients by state or territory</summary>
+            <ul class="state-lookup-links">
+                {% for state, name in states %}
+                <li><a href="{{ url_for('main.all_data', state=state) }}">{{ name }}</a></li>
+                {% endfor %}
+            </ul>
+        </details>
 
         <div class="source">
             Source: 

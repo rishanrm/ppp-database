@@ -1,9 +1,9 @@
 {% extends 'layout.html' %}
+{% set page_description = 'Look up PPP loan recipients by business name, state, city, or ZIP code. View loan amounts, lenders, and approval dates in the searchable records.' %}
 
 {% block head %}
 <link rel="canonical" href="https://pppdata.us/all-data" />
-<meta name="description"
-    content="Look up Paycheck Protection Program (PPP) loans by business name, state, city, or ZIP code." />
+
 {% endblock %}
 
 {% block title %}PPP Loan Lookup by Business Name, State or ZIP{% endblock %}
@@ -11,22 +11,20 @@
 {% block content %}
 
 <script type="application/ld+json">
-    {
-        "@context":"https://schema.org/",
-        "@type":"Dataset",
-        "name": "Paycheck Protection Program Loan Data",
-        "description": "PPP loan-level records with coverage and reconciliation notes",
-        "alternateName": ["PPP Loan Data", "PPP Data for All Loans"],
-        "creator": [
-            {
-                "@type": "Organization",
-                "sameAs": "http://ror.org/015t55b95",
-                "name": "Small Business Administration"
-            }
-        ],
-        "url": "https://home.treasury.gov/policy-issues/cares-act/assistance-for-small-businesses/sba-paycheck-protection-program-loan-level-data",
-        "license":"http://creativecommons.org/publicdomain/zero/1.0/"
-    }
+{
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    "@id": "https://pppdata.us/all-data#dataset",
+    "url": "https://pppdata.us/all-data",
+    "name": "PPP Loan Lookup",
+    "description": "Searchable PPP borrower records with loan amounts, lenders, approval dates and locations.",
+    "temporalCoverage": {{ ('2020/2021' if dataset_active else '2020') | tojson }},
+    "spatialCoverage": {"@type": "Country", "name": "United States"},
+    "creator": {"@type": "GovernmentOrganization", "name": "U.S. Small Business Administration"},
+    "publisher": {"@type": "Organization", "name": "PPP Data", "url": "https://pppdata.us/"},
+    "isBasedOn": "https://data.sba.gov/dataset/ppp-foia",
+    "subjectOf": {"@type": "WebPage", "url": "https://pppdata.us/data-notes"}
+}
 </script>
 
 <div class="changing-content" data-barba="container" data-barba-namespace="data">
@@ -62,17 +60,26 @@
         {% include 'desktop-rail.html' %}
         <div class="data-main">
     <div class="container table-content"></div>
+    <div class="lookup-guide px-3 mx-auto">
+        <p>Choose the borrower’s state, then search by business name, city, or ZIP code. Expand a result to see the loan amount, lender, and approval date.</p>
+        {% if not dataset_active %}
+        <p>The lookup currently covers historical 2020 records. <a href="{{ url_for('main.data_notes') }}">See data sources and coverage</a>.</p>
+        {% else %}
+        <p>The lookup covers curated 2020 records and official 2021 records. <a href="{{ url_for('main.data_notes') }}">See data sources and coverage</a>.</p>
+        {% endif %}
+        <p><a href="{{ url_for('main.summary_stats', _anchor='state-lookup') }}">Browse loan recipients by state</a></p>
+        <p id="lookup-error" class="text-danger" role="status" hidden>The loan search didn’t load. Reload the page to try again.</p>
+    </div>
     {% include 'data-banner.html' %}
 
     <div class="outside loan-lookup hidden">
-        <p class="lookup-instructions">Search by business name, city, or ZIP code. {% if not dataset_active %}Choose the borrower’s state to search the historical dataset.{% endif %} <a href="{{ url_for('main.data_notes') }}">See data coverage</a>.</p>
         <div id="toolbar">
             <button id="resetButton" class="btn btn-danger">Reset</button>
         </div>
 
         <p class="table-scroll-hint">Swipe left or right for more columns and filters.</p>
         <div id="summary" aria-live="polite"></div>
-        <table id="table" data-toggle="table" data-ajax="ajaxRequest" data-buttons-align="right"
+        <table id="table" data-initial-state="{{ initial_state }}" data-ajax="ajaxRequest" data-buttons-align="right"
             data-buttons-class="primary" data-buttons-order="['columns', 'toggle', 'export']" data-escape="true"
             data-show-button-text="true" data-search="true" data-search-align="right"
             data-search-accent-neutralise="true" data-search-on-enter-key="false" data-search-text=""
@@ -95,7 +102,7 @@
             <thead>
                 <tr>
                     <th data-field="businessname" data-class="loan-name" data-sortable="true" data-filter-control="input">Business Name</th>
-                    <th data-field="state" data-class="loan-state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="AK">State</th>
+                    <th data-field="state" data-class="loan-state" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.state" data-filter-default="{{ initial_state }}">State</th>
                     <th data-field="loanamount" data-class="loan-amount" data-sortable="true" data-filter-control="input" data-sorter="alphanum" data-sort-order="desc" data-formatter="amountFormatter">Loan Amount</th>
                     {% if dataset_active %}
                     <th data-field="drawtype" data-sortable="true" data-filter-control="select" data-filter-data="obj:colOptions.drawtype">Draw Type</th>
