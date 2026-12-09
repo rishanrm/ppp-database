@@ -1,18 +1,18 @@
 {% extends 'layout.html' %}
+{% set page_description = 'Check which PPP loan records are searchable, where the data came from, and how state totals were reconciled.' %}
 
 {% block head %}
     <link rel="canonical" href="https://pppdata.us/data-notes" />
-    <meta name="description" content="See what adjustments we have made to improve the accuracy and accessibility of PPP data." />
 {% endblock %}
 
-{% block title %}Notes on Our PPP Data{% endblock %}
+{% block title %}PPP Loan Data Sources, Coverage and Methodology{% endblock %}
 
 {% block content %}
 
 <div class="changing-content" data-barba="container" data-barba-namespace="data-notes">
 
     <div class="header">
-        <h1 class="header-text">Data Notes</h1>
+        <h1 class="header-text">PPP Data Sources and Coverage</h1>
     </div>
     <input type="checkbox" class="openSidebarMenu" id="openSidebarMenu" onclick="sidebarMenuClick()">
     <label for="openSidebarMenu" class="sidebarIconToggle">
@@ -35,7 +35,7 @@
     <div class="container data-notes-intro">
         <div class="content-section mx-auto">
             <p class="notes-text text-center">
-                At <span><a href="{{ url_for('main.index') }}">pppdata.us</a></span>, we strive to present this data in the most accessible, accurate, and transparent way possible. See below to learn more about the adjustments we've made to the data in pursuit of these goals.
+                This page explains what you can find in the <a href="{{ url_for('main.all_data') }}">PPP loan lookup</a>, where the records came from, and how we reconcile borrower state in <a href="{{ url_for('main.summary_stats') }}">state-level totals</a>.
             </p>
         </div>
     </div>
