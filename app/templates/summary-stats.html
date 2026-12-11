@@ -19,8 +19,9 @@
     "name": "PPP Loan Statistics by State",
     "description": "PPP loan counts, amounts and reported jobs aggregated by state and territory, with documented state reconciliation.",
     "temporalCoverage": {{ ('2020/2021' if dataset_active else '2020') | tojson }},
-    "spatialCoverage": {"@type": "Country", "name": "United States"},
-    "creator": {"@type": "GovernmentOrganization", "name": "U.S. Small Business Administration"},
+    "spatialCoverage": {"@type": "Place", "name": "United States"},
+    "creator": {"@type": "Organization", "name": "U.S. Small Business Administration", "url": "https://www.sba.gov/"},
+    "license": "https://www.usa.gov/publicdomain/label/1.0/",
     "publisher": {"@type": "Organization", "name": "PPP Data", "url": "https://pppdata.us/"},
     "isBasedOn": "https://data.sba.gov/dataset/ppp-foia",
     "distribution": {
