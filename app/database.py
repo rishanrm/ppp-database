@@ -9,6 +9,7 @@ from psycopg2 import sql
 from psycopg2.sql import NULL
 from flask import current_app
 from collections import OrderedDict
+from loan_search import KEYWORD_INDEX, SEARCH_DOCUMENT, TEXT_FIELDS
 
 """Functionality for connecting to and storing data in a database"""
 class DatabaseConnection():
@@ -17,6 +18,7 @@ class DatabaseConnection():
 
         self.dataset_schema = dataset_schema() if all_data else None
         self.all_data = all_data
+        self._keyword_index_ready = None
 
         host = current_app.config["POSTGRES_HOST"]
         user = current_app.config["POSTGRES_USER"]
@@ -79,6 +81,46 @@ class DatabaseConnection():
         finally:
             self.my_connection.close()
 
+
+    def fetch_lookup_totals(self, args):
+        """Use staged aggregates when the filters need only state, draw, or year."""
+        filters = json.loads(args.get("filter") or "{}")
+        has_search = args.get("search") not in (None, "", "undefined")
+        predicate = self.get_query_body(args, ["search", "filter"])
+        self.my_cursor.execute("SELECT to_regclass(%s)", (f'"{self.dataset_schema}".lookup_stats',))
+        if self.my_cursor.fetchone()[0] is not None:
+            scope = self.table_name.rsplit("_", 1)[-1]
+            source_scope = sql.SQL(" WHERE state = {}").format(sql.Literal(scope.upper()))
+            if scope in ("merged", "unstated"):
+                source_scope = sql.SQL("")
+            stats = sql.Identifier(self.dataset_schema, "lookup_stats")
+            if not has_search and filters.keys() <= {"state", "drawtype", "fundingyear"}:
+                query = sql.SQL("""
+                    SELECT row_to_json(t) FROM (
+                        SELECT COALESCE(SUM(loan_count), 0)::bigint AS "totalNotFiltered",
+                               COALESCE(SUM(loan_count) FILTER (WHERE TRUE {filter}), 0)::bigint AS total,
+                               SUM(loan_amount_sum) FILTER (WHERE TRUE {filter}) AS loanamountsum,
+                               SUM(jobs_reported_sum) FILTER (WHERE TRUE {filter}) AS jobsreportedsum
+                        FROM {stats}{scope}
+                    ) t
+                """).format(filter=predicate["query"], stats=stats, scope=source_scope)
+                self.my_cursor.execute(query, predicate["data"])
+                return self.my_cursor.fetchone()[0]
+            self.my_cursor.execute(sql.SQL("SELECT COALESCE(SUM(loan_count), 0)::bigint FROM {}{}").format(
+                stats, source_scope))
+            unfiltered = self.my_cursor.fetchone()[0]
+        else:
+            unfiltered = self.fetch_total_count()[0][0]["totalNotFiltered"]
+
+        query = sql.SQL("""
+            SELECT row_to_json(t) FROM (
+                SELECT COUNT(*) AS total, SUM(loanamount) AS loanamountsum, SUM(jobsreported) AS jobsreportedsum
+                FROM {loans}
+                WHERE TRUE {filter}
+            ) t
+        """).format(loans=self.table_source(), filter=predicate["query"])
+        self.my_cursor.execute(query, predicate["data"])
+        return dict(self.my_cursor.fetchone()[0], totalNotFiltered=unfiltered)
 
     def fetch_total_count(self):
         print(f"TABLE NAME IN TOTAL FETCH:\n{self.table_name}")
@@ -194,7 +236,8 @@ class DatabaseConnection():
 
             if args_dict[arg] != "" and args_dict[arg] != "undefined" and args_dict[arg] != None and arg in query_features:
                 if arg == "search":
-                    query_body += self.sql_field_search(args_dict["page"], args_dict["search"])
+                    query_body += self.sql_field_search(
+                        args_dict["page"], args_dict["search"], self.use_keyword_index(args_dict["search"]))
                 if arg == "filter":
                     query_body += self.sql_field_filter(args_dict["filter"])
                 if arg == "sort":
@@ -212,8 +255,19 @@ class DatabaseConnection():
             "data": data
         }
 
+    def use_keyword_index(self, term):
+        if not self.dataset_schema or not re.search(r"[A-Za-z]{4}", term):
+            return False
+        if self._keyword_index_ready is None:
+            self.my_cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass(%s) AND indisvalid)",
+                (f'"{self.dataset_schema}".{KEYWORD_INDEX}',),
+            )
+            self._keyword_index_ready = self.my_cursor.fetchone()[0]
+        return self._keyword_index_ready
+
     @staticmethod
-    def sql_field_search(page, search_term):
+    def sql_field_search(page, search_term, indexed=False):
         search_sql = sql.SQL('AND (')
         search_term_count = 0
         if page == "all-data" or page == "all-data-test":
@@ -227,6 +281,11 @@ class DatabaseConnection():
         numeric_headers = current_app.config["NUMERIC_HEADERS"]
         string_headers = [column for column in column_headers if column not in numeric_headers]
 
+        indexed = indexed and set(string_headers) == set(TEXT_FIELDS)
+        if indexed:
+            search_sql += sql.SQL("(({}) LIKE LOWER({}) AND (").format(
+                sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
+
         for header in string_headers:
             if search_term_count == 0:
                 prefix=""
@@ -238,6 +297,9 @@ class DatabaseConnection():
                 search_term=sql.Literal('%%' + search_term + '%%')
             )
             search_term_count += 1
+
+        if indexed:
+            search_sql += sql.SQL(")) ")
 
         for header in numeric_headers:
             if header in column_headers:
