@@ -107,7 +107,9 @@ def build(package, output):
         expected_embedded['files'] = {k: v for k, v in files.items() if k != 'load.sql'}
         if embedded != expected_embedded:
             raise ValueError('embedded manifest differs from package')
-        if src.read() != build_stage.summary_sql(schema):
+        summary = build_stage.summary_sql(schema)
+        lookup_stats = build_stage.lookup_stats_sql(schema)
+        if src.read() not in (summary, lookup_stats + summary):
             raise ValueError('unexpected summary SQL')
     csv.field_size_limit(sys.maxsize)
     try:
@@ -137,7 +139,7 @@ def build(package, output):
                 copy('manual_summary_states', 'manual_summary_states.csv', ('recordid', 'state'), counts[1])
                 write(f'CREATE VIEW {schema}."ppp_data_all_merged" AS SELECT * FROM {schema}.loans;\n')
                 write(f'CREATE VIEW {schema}."ppp_data_all_unstated" AS SELECT * FROM {schema}.loans;\n')
-                write(''.join(view_lines) + line + metadata_line + build_stage.summary_sql(schema))
+                write(''.join(view_lines) + line + metadata_line + lookup_stats + summary)
         for name in FILES:
             verified(package / name, files[name])
         if digest(manifest_path) != manifest_hash:
