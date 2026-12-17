@@ -81,6 +81,51 @@ class DatasetBackendTest(unittest.TestCase):
         self.assertIn('drawtype', query)
         self.assertNotIn("Identifier('state')", query)
 
+    def test_draw_lookup_keeps_view_scope_and_uses_staged_totals(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_ny', all_data=True)
+        totals = {'total': 6, 'totalNotFiltered': 10, 'loanamountsum': 120, 'jobsreportedsum': None}
+        self.cursor.fetchone.side_effect = [('staged_2021.lookup_stats',), (totals,)]
+        args = {'page': 'all-data', 'filter': json.dumps({'state': 'NY', 'drawtype': 'Second draw',
+                                                        'fundingyear': '2021'})}
+        self.assertEqual(db.fetch_lookup_totals(args), totals)
+        statement = repr(self.cursor.execute.call_args.args[0])
+        self.assertIn("Identifier('staged_2021', 'lookup_stats')", statement)
+        self.assertIn("Literal('NY')", statement)
+        self.assertIn("Identifier('drawtype')", statement)
+        self.assertNotIn('ppp_data_all_ny', statement)
+
+    def test_keyword_lookup_aggregates_matching_loans_once(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        self.cursor.fetchone.side_effect = [(False,), ('staged_2021.lookup_stats',), (10,),
+                                           ({'total': 0, 'loanamountsum': None, 'jobsreportedsum': None},)]
+        totals = db.fetch_lookup_totals({'page': 'all-data', 'search': 'no matches'})
+        self.assertEqual(totals, {'total': 0, 'totalNotFiltered': 10,
+                                  'loanamountsum': None, 'jobsreportedsum': None})
+        scans = [repr(call.args[0]) for call in self.cursor.execute.call_args_list
+                 if 'ppp_data_all_unstated' in repr(call.args[0])]
+        self.assertEqual(len(scans), 1)
+        self.assertIn('COUNT(*)', scans[0])
+        self.assertIn('SUM(loanamount)', scans[0])
+
+    def test_indexed_search_keeps_exact_fields_and_numeric_matches(self):
+        from loan_search import TEXT_FIELDS
+
+        self.app.config['HEADERS_ALL_DATA'] = [*TEXT_FIELDS, 'loanamount']
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        self.cursor.fetchone.return_value = (True,)
+        self.assertFalse(db.use_keyword_index('CA'))
+        self.assertTrue(db.use_keyword_index('10000.hospital'))
+        self.assertTrue(db.use_keyword_index('medical'))
+        self.cursor.execute.assert_called_once()
+        statement = repr(db.sql_field_search('all-data', '10000.hospital', indexed=True))
+        self.assertIn('COALESCE(LOWER("businessname")', statement)
+        self.assertIn("Identifier('businessname')", statement)
+        self.assertIn("Identifier('loanamount')", statement)
+        self.assertIn("Literal('10000')", statement)
+
     def test_rejects_sql_in_sort_order(self):
         with self.assertRaises(ValueError):
             DatabaseConnection.sql_field_sort('loanamount', 'desc; DROP TABLE loans')

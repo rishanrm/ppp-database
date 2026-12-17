@@ -75,3 +75,15 @@ The converter verifies package hashes and sizes, generated schema and SQL struct
 If conversion stops after the final receipt is created but before the final SQL file is published, the receipt alone does not indicate a completed artifact. Keep the `.incomplete` files for inspection and use a new output name for a retry.
 
 [Cloud SQL supports compressed SQL imports](https://docs.cloud.google.com/sql/docs/postgres/import-export/import-export-sql), but this generated artifact has not yet been validated with a managed Cloud SQL import.
+
+### Lookup performance on a staged schema
+
+New loads precompute exact row counts, loan amounts, and jobs by original state, draw, and year. The lookup reads those groups for compatible requests and scans matching loans once to calculate the filtered count and footer for other requests. The metrics use the loan records' original state. The summary-state corrections continue to apply to summary stats only.
+
+For a separate performance test, generate the optional keyword index SQL for an already loaded stage schema:
+
+```sh
+python3 scripts/ppp_data/build_lookup_index.py --schema ppp_stage_candidate > lookup-index.sql
+```
+
+An authorized operator applies the generated SQL after verifying that PostgreSQL's [`pg_trgm` extension](https://www.postgresql.org/docs/17/pgtrgm.html) is already available, confirming capacity for the index build and checking the target schema. The command only writes SQL. The app uses a valid staged index as a text prefilter and still checks the original per-field matches. Older stage schemas and search terms with fewer than four consecutive ASCII letters keep the original matching path. Measure full-data build space, query latency, and exact response parity on the target tier before opening live traffic.

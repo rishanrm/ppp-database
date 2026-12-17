@@ -31,6 +31,8 @@ class CloudImportTests(unittest.TestCase):
         self.assertIn(r'line\n\\.\tCR\rback\\slash', sql)
         self.assertNotIn('line\n\\.\n', sql)
         self.assertEqual(sql.count('\n\\.\n'), 2)
+        self.assertEqual(sql.count('CREATE TABLE "stage".lookup_stats AS'), 1)
+        self.assertIn('GROUP BY state, drawtype, fundingyear;', sql)
         self.assertIn('COMMIT;\n', sql)
         receipt = json.loads(Path(str(output) + '.receipt.json').read_text())
         self.assertEqual(receipt['rows'], 1)
