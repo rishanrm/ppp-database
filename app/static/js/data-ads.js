@@ -40,14 +40,20 @@
         var bannerSlot;
         var railSlot;
         if (bannerEligible) {
+            // Let smaller banners compete in the same auction without extra requests.
+            var small = [[320, 50], [300, 50]];
+            var medium = [[468, 60], [320, 100]].concat(small);
+            var leaderboard = [[728, 90], [468, 60]].concat(small);
+            var desktop = [[970, 90]].concat(leaderboard);
             var bannerMapping = gpt.sizeMapping()
-                .addSize([970, 0], [[970, 90], [728, 90]])
-                .addSize([728, 0], [[728, 90]])
-                .addSize([320, 0], [[320, 100], [320, 50]])
+                .addSize([970, 0], desktop)
+                .addSize([728, 0], leaderboard)
+                .addSize([488, 0], medium)
+                .addSize([320, 0], [[320, 100]].concat(small))
                 .addSize([0, 0], [])
                 .build();
             bannerSlot = gpt.defineSlot(network + 'PPP_970x90_Alldata',
-                [[970, 90], [728, 90], [320, 100], [320, 50]], bannerId);
+                desktop.concat([[320, 100]]), bannerId);
             if (bannerSlot) {
                 bannerSlot.setConfig({targeting: {ppp_slot: page + '_banner'}});
                 bannerSlot.defineSizeMapping(bannerMapping).addService(ads);
