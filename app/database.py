@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 
+from hashlib import sha256
+from threading import Lock
 import json
 import os
 import re
@@ -11,6 +13,11 @@ from flask import current_app
 from collections import OrderedDict
 from loan_search import KEYWORD_INDEX, SEARCH_DOCUMENT, TEXT_FIELDS
 
+# Only aggregates and bounded ID lists from immutable snapshots. Pagination and
+# ordering do not affect them. Never retain query text or individual loans.
+_keyword_totals = OrderedDict()
+_totals_lock = Lock()
+
 """Functionality for connecting to and storing data in a database"""
 class DatabaseConnection():
 
@@ -19,6 +26,7 @@ class DatabaseConnection():
         self.dataset_schema = dataset_schema() if all_data else None
         self.all_data = all_data
         self._keyword_index_ready = None
+        self._numeric_page = None
 
         host = current_app.config["POSTGRES_HOST"]
         user = current_app.config["POSTGRES_USER"]
@@ -90,8 +98,19 @@ class DatabaseConnection():
 
     def fetch_lookup_totals(self, args):
         """Use staged aggregates when the filters need only state, draw, or year."""
+        self._numeric_page = None
         filters = json.loads(args.get("filter") or "{}")
         has_search = args.get("search") not in (None, "", "undefined")
+        cache_key = None
+        if has_search and self.dataset_schema and self.use_keyword_index(args["search"]):
+            identity = (self.database_name, self.dataset_schema, self.table_name,
+                        args.get("page"), args["search"], args.get("filter"))
+            cache_key = sha256(json.dumps(identity).encode()).digest()
+            with _totals_lock:
+                if cache_key in _keyword_totals:
+                    _keyword_totals.move_to_end(cache_key)
+                    return self._lookup_result(args, _keyword_totals[cache_key].copy())
+
         predicate = self.get_query_body(args, ["search", "filter"])
         self.my_cursor.execute("SELECT to_regclass(%s)", (f'"{self.dataset_schema}".lookup_stats',))
         if self.my_cursor.fetchone()[0] is not None:
@@ -125,8 +144,40 @@ class DatabaseConnection():
                 WHERE TRUE {filter}
             ) t
         """).format(loans=self.table_source(), filter=predicate["query"])
+        if cache_key and args["search"].isascii() and args["search"].isdigit():
+            # Numeric terms can match both text and amounts. Keep a narrow
+            # working set so the first pages need no second full predicate scan.
+            query = sql.SQL("""
+                WITH matches AS (
+                    SELECT recordid, loanamount, jobsreported FROM {loans} WHERE TRUE {filter}
+                )
+                SELECT row_to_json(t) FROM (
+                    SELECT COUNT(*) AS total, SUM(loanamount) AS loanamountsum,
+                           SUM(jobsreported) AS jobsreportedsum,
+                           ARRAY(SELECT recordid FROM matches
+                                 ORDER BY loanamount DESC NULLS LAST LIMIT 100) AS page_ids
+                    FROM matches
+                ) t
+            """).format(loans=self.table_source(), filter=predicate["query"])
         self.my_cursor.execute(query, predicate["data"])
-        return dict(self.my_cursor.fetchone()[0], totalNotFiltered=unfiltered)
+        totals = dict(self.my_cursor.fetchone()[0], totalNotFiltered=unfiltered)
+        if cache_key is not None:
+            with _totals_lock:
+                _keyword_totals[cache_key] = totals.copy()
+                if len(_keyword_totals) > 256:
+                    _keyword_totals.popitem(last=False)
+        return self._lookup_result(args, totals)
+
+    def _lookup_result(self, args, totals):
+        ids = totals.pop("page_ids", None)
+        if ids is not None and args.get("sort") == "loanamount" and args.get("order") == "desc":
+            try:
+                offset, limit = int(args.get("offset")), int(args.get("limit"))
+            except (TypeError, ValueError):
+                return totals
+            if offset >= 0 and limit > 0 and offset + limit <= 100:
+                self._numeric_page = (args, ids[offset:offset + limit])
+        return totals
 
     def fetch_total_count(self):
         print(f"TABLE NAME IN TOTAL FETCH:\n{self.table_name}")
@@ -191,6 +242,13 @@ class DatabaseConnection():
         return results
 
     def run_sql_query(self, args, query_features, return_type):
+        if return_type == "data" and self._numeric_page and self._numeric_page[0] is args:
+            query = sql.SQL("""
+                SELECT array_agg(row_to_json(t) ORDER BY ids.n)
+                FROM unnest(%s::text[]) WITH ORDINALITY AS ids(id, n)
+                JOIN {} t ON t.recordid = ids.id
+            """).format(sql.Identifier(self.dataset_schema, "loans"))
+            return self.fetch_from_db({"query": query, "data": (self._numeric_page[1],)}, return_type)
         sql_query_data = self.build_query(args, query_features)
         print("\n\n\nQUERY DATA:")
         print(sql_query_data)
@@ -245,7 +303,17 @@ class DatabaseConnection():
                     query_body += self.sql_field_search(
                         args_dict["page"], args_dict["search"], self.use_keyword_index(args_dict["search"]))
                 if arg == "filter":
-                    query_body += self.sql_field_filter(args_dict["filter"])
+                    filters = args_dict["filter"]
+                    if self.dataset_schema:
+                        # The staged import has only these two draw labels. Expand
+                        # unambiguous partial matches to use the partial index.
+                        draw = filters.get("drawtype")
+                        if isinstance(draw, str) and draw.isascii() and draw.isalpha():
+                            matches = [label for label in ("First draw", "Second draw")
+                                       if draw.lower() in label.lower()]
+                            if len(matches) == 1:
+                                filters = dict(filters, drawtype=matches[0])
+                    query_body += self.sql_field_filter(filters)
                 if arg == "sort":
                     query_body += self.sql_field_sort(args_dict["sort"], args_dict["order"])
                 if arg == "offset":
@@ -262,7 +330,7 @@ class DatabaseConnection():
         }
 
     def use_keyword_index(self, term):
-        if not self.dataset_schema or not re.search(r"[A-Za-z]{4}", term):
+        if not self.dataset_schema or not re.search(r"[A-Za-z]{4}|[0-9]{4}", term):
             return False
         if self._keyword_index_ready is None:
             self.my_cursor.execute(
@@ -288,6 +356,11 @@ class DatabaseConnection():
         string_headers = [column for column in column_headers if column not in numeric_headers]
 
         indexed = indexed and set(string_headers) == set(TEXT_FIELDS)
+        # Space-separated fields cannot produce a cross-field match for a
+        # letters-only term. Keep the exact checks for patterns and numbers.
+        if indexed and re.fullmatch(r"[a-zA-Z]+", search_term):
+            return sql.SQL("AND ({}) LIKE LOWER({}) ").format(
+                sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
         if indexed:
             search_sql += sql.SQL("(({}) LIKE LOWER({}) AND (").format(
                 sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
@@ -304,6 +377,11 @@ class DatabaseConnection():
             )
             search_term_count += 1
 
+        # Space-separated fields cannot produce a cross-field match for a
+        # letters-only term. Keep the exact checks for patterns and numbers.
+        if indexed and re.fullmatch(r"[a-zA-Z]+", search_term):
+            return sql.SQL("AND ({}) LIKE LOWER({}) ").format(
+                sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
         if indexed:
             search_sql += sql.SQL(")) ")
 
@@ -335,10 +413,8 @@ class DatabaseConnection():
                     filter_term = sql.Literal("N/A")
                     modifier_closing = ")"
                 elif filter == "state" and filter_data[filter] is None:
-                    equality_type = "IS"
-                    modifier_opening = ""
-                    filter_term = sql.Literal(filter_data[filter])
-                    modifier_closing = ""
+                    filter_sql += sql.SQL("AND state IS NULL ")
+                    continue
                 elif filter == "state":
                     equality_type = "="
                     modifier_opening = "LOWER("

@@ -129,12 +129,63 @@ class DatasetBackendTest(unittest.TestCase):
         self.assertFalse(db.use_keyword_index('CA'))
         self.assertTrue(db.use_keyword_index('10000.hospital'))
         self.assertTrue(db.use_keyword_index('medical'))
+        self.assertTrue(db.use_keyword_index('10000'))
+        number = repr(db.sql_field_search('all-data', '10000', indexed=True))
+        self.assertIn('COALESCE(LOWER("businessname")', number)
+        self.assertIn("Identifier('loanamount')", number)
         self.cursor.execute.assert_called_once()
         statement = repr(db.sql_field_search('all-data', '10000.hospital', indexed=True))
         self.assertIn('COALESCE(LOWER("businessname")', statement)
         self.assertIn("Identifier('businessname')", statement)
         self.assertIn("Identifier('loanamount')", statement)
         self.assertIn("Literal('10000')", statement)
+
+    def test_indexed_single_word_and_cross_field_patterns(self):
+        from loan_search import TEXT_FIELDS
+        self.app.config['HEADERS_ALL_DATA'] = list(TEXT_FIELDS)
+        for term in ('medical', 'medical center', 'medical%', 'medical_center'):
+            statement = repr(DatabaseConnection.sql_field_search('all-data', term, indexed=True))
+            self.assertIn('COALESCE(LOWER("businessname")', statement)
+            self.assertEqual("Identifier('businessname')" in statement, term != 'medical')
+
+    def test_keyword_totals_reused_across_pages_only_for_same_scope(self):
+        from database import _keyword_totals
+        self.addCleanup(_keyword_totals.clear)
+        os.environ['PPP_DATASET_SCHEMA'] = 'snapshot_test'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        self.cursor.fetchone.side_effect = [(True,), ('stats',), (42,), ({'total': 8},),
+                                            ('stats',), (42,), ({'total': 3},)]
+        args = {'page': 'all-data', 'search': 'medical'}
+        self.assertEqual(db.fetch_lookup_totals(args)['total'], 8)
+        self.assertEqual(db.fetch_lookup_totals(dict(args, offset='10'))['total'], 8)
+        restricted = dict(args, filter=json.dumps({'state': 'NY'}))
+        self.assertEqual(db.fetch_lookup_totals(restricted)['total'], 3)
+
+    def test_draw_filters_and_missing_state(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        for term, expected in [('second', 'Second draw'), ('Fir', 'First draw'),
+                               ('draw', 'draw'), ('s%', 's%')]:
+            args = {'filter': json.dumps({'drawtype': term, 'state': None})}
+            query = repr(db.get_query_body(args, ['filter'])['query'])
+            self.assertIn('%%' + expected + '%%', query)
+            self.assertIn('state IS NULL', query)
+
+    def test_numeric_page_ids_are_internal_ordered_and_bounded(self):
+        from database import _keyword_totals
+        self.addCleanup(_keyword_totals.clear)
+        os.environ['PPP_DATASET_SCHEMA'] = 'snapshot_test'
+        db = DatabaseConnection('db', 'ppp_data_all_ca', all_data=True)
+        args = dict(page='all-data', search='10000', sort='loanamount', order='desc',
+                    limit='2', offset='1')
+        self.cursor.fetchone.side_effect = [(True,), ('stats',), (42,),
+                                           ({'total': 3, 'page_ids': ['z', 'b', 'a']},)]
+        self.assertEqual(db.fetch_lookup_totals(args), {'total': 3, 'totalNotFiltered': 42})
+        db.run_sql_query(args, ['search', 'sort', 'offset', 'limit'], 'data')
+        self.assertEqual(self.cursor.execute.call_args.args[1], (['b', 'a'],))
+        for change in (dict(offset='99'), dict(order='asc'), dict(sort='city')):
+            db.fetch_lookup_totals(dict(args, **change))
+            self.assertIsNone(db._numeric_page)
 
     def test_rejects_sql_in_sort_order(self):
         with self.assertRaises(ValueError):
