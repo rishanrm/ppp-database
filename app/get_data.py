@@ -1,5 +1,6 @@
 import json
 import re
+from contextlib import closing
 
 from flask import current_app
 
@@ -33,21 +34,34 @@ class Data():
         with current_app.app_context():
             db = DatabaseConnection(db_name, table_name, all_data=request.args["page"] in ("all-data", "all-data-test"))
 
-        filtered_count = db.fetch_filtered_count(request.args, ["search", "filter"])
-        filtered_count_str = db.get_json_component(filtered_count, "total")
+        with closing(db):
+            if db.dataset_schema:
+                totals = db.fetch_lookup_totals(request.args)
+                results = db.run_sql_query(
+                    request.args, ["search", "filter", "sort", "offset", "limit"], "data")
+                rows = json.loads("{" + db.get_json_component(results, "data") + "}")
+                return {
+                    "total": totals["total"],
+                    "totalNotFiltered": totals["totalNotFiltered"],
+                    **rows,
+                    "footer": {key: totals[key] for key in ("loanamountsum", "jobsreportedsum")},
+                }
 
-        total_count = db.fetch_total_count()
-        total_count_str = db.get_json_component(total_count, "total")
+            filtered_count = db.fetch_filtered_count(request.args, ["search", "filter"])
+            filtered_count_str = db.get_json_component(filtered_count, "total")
 
-        results_data = db.run_sql_query(
-            request.args, ["search", "filter", "sort", "offset", "limit"], "data")
-        results_str = db.get_json_component(results_data, "data")
+            total_count = db.fetch_total_count()
+            total_count_str = db.get_json_component(total_count, "total")
 
-        summary_data = db.fetch_summary_data(
-            request.args, ["search", "filter"])
-        summary_data_str = db.get_json_component(summary_data, "footer")
+            results_data = db.run_sql_query(
+                request.args, ["search", "filter", "sort", "offset", "limit"], "data")
+            results_str = db.get_json_component(results_data, "data")
 
-        table_data_json = db.build_table_json(
-            filtered_count_str, total_count_str, results_str, summary_data_str)
+            summary_data = db.fetch_summary_data(
+                request.args, ["search", "filter"])
+            summary_data_str = db.get_json_component(summary_data, "footer")
 
-        return json.loads(table_data_json)
+            table_data_json = db.build_table_json(
+                filtered_count_str, total_count_str, results_str, summary_data_str)
+
+            return json.loads(table_data_json)

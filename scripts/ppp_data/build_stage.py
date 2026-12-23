@@ -77,6 +77,15 @@ def sql_literal(value):
     return "'" + value.replace("'", "''") + "'"
 
 
+def lookup_stats_sql(schema):
+    return f'''CREATE TABLE {schema}.lookup_stats AS
+SELECT state, drawtype, fundingyear, COUNT(*) AS loan_count,
+       SUM(loanamount) AS loan_amount_sum, SUM(jobsreported) AS jobs_reported_sum
+FROM {schema}.loans
+GROUP BY state, drawtype, fundingyear;
+'''
+
+
 def summary_sql(s):
     return f'''CREATE TABLE {s}.summary_stats AS
 WITH grouped AS (
@@ -238,7 +247,7 @@ def build(report_path, ledger_path, schema, output):
     sql += f'''CREATE TABLE {s}.dataset_metadata (id integer PRIMARY KEY CHECK (id = 1), options jsonb NOT NULL, release_manifest jsonb NOT NULL);
 INSERT INTO {s}.dataset_metadata VALUES (1, {sql_literal(json.dumps(opt, ensure_ascii=False))}::jsonb, {sql_literal(json.dumps(manifest, ensure_ascii=False))}::jsonb);
 '''
-    sql += summary_sql(s)
+    sql += lookup_stats_sql(s) + summary_sql(s)
     (output / 'load.sql').write_text(sql, encoding='utf-8')
     manifest['files']['load.sql'] = {'sha256': digest(output / 'load.sql'), 'bytes': (output / 'load.sql').stat().st_size}
     (output / 'package.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
