@@ -171,6 +171,22 @@ class DatasetBackendTest(unittest.TestCase):
             self.assertIn('%%' + expected + '%%', query)
             self.assertIn('state IS NULL', query)
 
+    def test_numeric_page_ids_are_internal_ordered_and_bounded(self):
+        from database import _keyword_totals
+        self.addCleanup(_keyword_totals.clear)
+        os.environ['PPP_DATASET_SCHEMA'] = 'snapshot_test'
+        db = DatabaseConnection('db', 'ppp_data_all_ca', all_data=True)
+        args = dict(page='all-data', search='10000', sort='loanamount', order='desc',
+                    limit='2', offset='1')
+        self.cursor.fetchone.side_effect = [(True,), ('stats',), (42,),
+                                           ({'total': 3, 'page_ids': ['z', 'b', 'a']},)]
+        self.assertEqual(db.fetch_lookup_totals(args), {'total': 3, 'totalNotFiltered': 42})
+        db.run_sql_query(args, ['search', 'sort', 'offset', 'limit'], 'data')
+        self.assertEqual(self.cursor.execute.call_args.args[1], (['b', 'a'],))
+        for change in (dict(offset='99'), dict(order='asc'), dict(sort='city')):
+            db.fetch_lookup_totals(dict(args, **change))
+            self.assertIsNone(db._numeric_page)
+
     def test_rejects_sql_in_sort_order(self):
         with self.assertRaises(ValueError):
             DatabaseConnection.sql_field_sort('loanamount', 'desc; DROP TABLE loans')
