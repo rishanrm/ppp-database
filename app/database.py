@@ -268,7 +268,17 @@ class DatabaseConnection():
                     query_body += self.sql_field_search(
                         args_dict["page"], args_dict["search"], self.use_keyword_index(args_dict["search"]))
                 if arg == "filter":
-                    query_body += self.sql_field_filter(args_dict["filter"])
+                    filters = args_dict["filter"]
+                    if self.dataset_schema:
+                        # The staged import has only these two draw labels. Expand
+                        # unambiguous partial matches to use the partial index.
+                        draw = filters.get("drawtype")
+                        if isinstance(draw, str) and draw.isascii() and draw.isalpha():
+                            matches = [label for label in ("First draw", "Second draw")
+                                       if draw.lower() in label.lower()]
+                            if len(matches) == 1:
+                                filters = dict(filters, drawtype=matches[0])
+                    query_body += self.sql_field_filter(filters)
                 if arg == "sort":
                     query_body += self.sql_field_sort(args_dict["sort"], args_dict["order"])
                 if arg == "offset":
@@ -285,7 +295,7 @@ class DatabaseConnection():
         }
 
     def use_keyword_index(self, term):
-        if not self.dataset_schema or not re.search(r"[A-Za-z]{4}", term):
+        if not self.dataset_schema or not re.search(r"[A-Za-z]{4}|[0-9]{4}", term):
             return False
         if self._keyword_index_ready is None:
             self.my_cursor.execute(
@@ -368,10 +378,8 @@ class DatabaseConnection():
                     filter_term = sql.Literal("N/A")
                     modifier_closing = ")"
                 elif filter == "state" and filter_data[filter] is None:
-                    equality_type = "IS"
-                    modifier_opening = ""
-                    filter_term = sql.Literal(filter_data[filter])
-                    modifier_closing = ""
+                    filter_sql += sql.SQL("AND state IS NULL ")
+                    continue
                 elif filter == "state":
                     equality_type = "="
                     modifier_opening = "LOWER("

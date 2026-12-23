@@ -129,6 +129,10 @@ class DatasetBackendTest(unittest.TestCase):
         self.assertFalse(db.use_keyword_index('CA'))
         self.assertTrue(db.use_keyword_index('10000.hospital'))
         self.assertTrue(db.use_keyword_index('medical'))
+        self.assertTrue(db.use_keyword_index('10000'))
+        number = repr(db.sql_field_search('all-data', '10000', indexed=True))
+        self.assertIn('COALESCE(LOWER("businessname")', number)
+        self.assertIn("Identifier('loanamount')", number)
         self.cursor.execute.assert_called_once()
         statement = repr(db.sql_field_search('all-data', '10000.hospital', indexed=True))
         self.assertIn('COALESCE(LOWER("businessname")', statement)
@@ -156,6 +160,16 @@ class DatasetBackendTest(unittest.TestCase):
         self.assertEqual(db.fetch_lookup_totals(dict(args, offset='10'))['total'], 8)
         restricted = dict(args, filter=json.dumps({'state': 'NY'}))
         self.assertEqual(db.fetch_lookup_totals(restricted)['total'], 3)
+
+    def test_draw_filters_and_missing_state(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        for term, expected in [('second', 'Second draw'), ('Fir', 'First draw'),
+                               ('draw', 'draw'), ('s%', 's%')]:
+            args = {'filter': json.dumps({'drawtype': term, 'state': None})}
+            query = repr(db.get_query_body(args, ['filter'])['query'])
+            self.assertIn('%%' + expected + '%%', query)
+            self.assertIn('state IS NULL', query)
 
     def test_rejects_sql_in_sort_order(self):
         with self.assertRaises(ValueError):
