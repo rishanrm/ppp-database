@@ -45,6 +45,12 @@ class DatabaseConnection():
 
     def table_source(self):
         if self.all_data and self.dataset_schema:
+            # Staging creates views only for known jurisdictions. Keep unknown
+            # two-letter filters scoped without referencing a nonexistent view.
+            scope = self.table_name.rsplit("_", 1)[-1]
+            if re.fullmatch(r"[a-z]{2}", scope):
+                return sql.SQL("(SELECT * FROM {} WHERE state = {}) AS dataset").format(
+                    sql.Identifier(self.dataset_schema, "loans"), sql.Literal(scope.upper()))
             return sql.Identifier(self.dataset_schema, self.table_name)
         table = sql.Identifier(self.table_name)
         if self.all_data:

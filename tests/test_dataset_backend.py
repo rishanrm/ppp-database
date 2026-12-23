@@ -59,7 +59,8 @@ class DatasetBackendTest(unittest.TestCase):
         db = DatabaseConnection('db', 'ppp_data_all_ak', all_data=True)
         source = repr(db.table_source())
         self.assertIn('staged_2021', source)
-        self.assertIn('ppp_data_all_ak', source)
+        self.assertIn("Identifier('staged_2021', 'loans')", source)
+        self.assertIn("Literal('AK')", source)
         self.assertNotIn('Unverified legacy', source)
         search = repr(db.sql_field_search('all-data', '2021'))
         self.assertIn('drawtype', search)
@@ -73,6 +74,15 @@ class DatasetBackendTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 DatabaseConnection('db', 'ppp_data_all_ak', all_data=True)
         self.assertFalse(self.connection.cursor.called)
+
+    def test_unknown_staged_state_uses_scoped_loans_without_a_view(self):
+        os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
+        db = DatabaseConnection('db', 'ppp_data_all_zz', all_data=True)
+        source = repr(db.table_source())
+        self.assertIn("Identifier('staged_2021', 'loans')", source)
+        self.assertIn("WHERE state =", source)
+        self.assertIn("Literal('ZZ')", source)
+        self.assertNotIn('ppp_data_all_zz', source)
 
     def test_staged_global_draw_filter_does_not_require_missing_state(self):
         os.environ['PPP_DATASET_SCHEMA'] = 'staged_2021'
