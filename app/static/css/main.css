@@ -1615,3 +1615,23 @@ cookie-close:active {
 }
 
 .data-notes-update { position: static; height: auto; width: auto; scroll-snap-align: none; }
+
+/* Keep lookup guidance and totals compact on desktop. */
+@media (min-width: 901px) {
+  [data-barba-namespace="data"] .lookup-guide {
+    max-width: 80vw;
+    margin-bottom: 0.5rem;
+    color: #495057;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  [data-barba-namespace="data"] .lookup-guide p { margin-bottom: 0.25rem; }
+  [data-barba-namespace="data"] #summary {
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0.5rem 10vw;
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+}
