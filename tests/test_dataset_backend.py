@@ -136,6 +136,27 @@ class DatasetBackendTest(unittest.TestCase):
         self.assertIn("Identifier('loanamount')", statement)
         self.assertIn("Literal('10000')", statement)
 
+    def test_indexed_single_word_and_cross_field_patterns(self):
+        from loan_search import TEXT_FIELDS
+        self.app.config['HEADERS_ALL_DATA'] = list(TEXT_FIELDS)
+        for term in ('medical', 'medical center', 'medical%', 'medical_center'):
+            statement = repr(DatabaseConnection.sql_field_search('all-data', term, indexed=True))
+            self.assertIn('COALESCE(LOWER("businessname")', statement)
+            self.assertEqual("Identifier('businessname')" in statement, term != 'medical')
+
+    def test_keyword_totals_reused_across_pages_only_for_same_scope(self):
+        from database import _keyword_totals
+        self.addCleanup(_keyword_totals.clear)
+        os.environ['PPP_DATASET_SCHEMA'] = 'snapshot_test'
+        db = DatabaseConnection('db', 'ppp_data_all_unstated', all_data=True)
+        self.cursor.fetchone.side_effect = [(True,), ('stats',), (42,), ({'total': 8},),
+                                            ('stats',), (42,), ({'total': 3},)]
+        args = {'page': 'all-data', 'search': 'medical'}
+        self.assertEqual(db.fetch_lookup_totals(args)['total'], 8)
+        self.assertEqual(db.fetch_lookup_totals(dict(args, offset='10'))['total'], 8)
+        restricted = dict(args, filter=json.dumps({'state': 'NY'}))
+        self.assertEqual(db.fetch_lookup_totals(restricted)['total'], 3)
+
     def test_rejects_sql_in_sort_order(self):
         with self.assertRaises(ValueError):
             DatabaseConnection.sql_field_sort('loanamount', 'desc; DROP TABLE loans')

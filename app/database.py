@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 
+from hashlib import sha256
+from threading import Lock
 import json
 import os
 import re
@@ -10,6 +12,11 @@ from psycopg2.sql import NULL
 from flask import current_app
 from collections import OrderedDict
 from loan_search import KEYWORD_INDEX, SEARCH_DOCUMENT, TEXT_FIELDS
+
+# Only aggregate numbers from immutable staged snapshots. Pagination and
+# ordering do not affect them. Never retain query text or individual loans.
+_keyword_totals = OrderedDict()
+_totals_lock = Lock()
 
 """Functionality for connecting to and storing data in a database"""
 class DatabaseConnection():
@@ -92,6 +99,16 @@ class DatabaseConnection():
         """Use staged aggregates when the filters need only state, draw, or year."""
         filters = json.loads(args.get("filter") or "{}")
         has_search = args.get("search") not in (None, "", "undefined")
+        cache_key = None
+        if has_search and self.dataset_schema and self.use_keyword_index(args["search"]):
+            identity = (self.database_name, self.dataset_schema, self.table_name,
+                        args.get("page"), args["search"], args.get("filter"))
+            cache_key = sha256(json.dumps(identity).encode()).digest()
+            with _totals_lock:
+                if cache_key in _keyword_totals:
+                    _keyword_totals.move_to_end(cache_key)
+                    return _keyword_totals[cache_key].copy()
+
         predicate = self.get_query_body(args, ["search", "filter"])
         self.my_cursor.execute("SELECT to_regclass(%s)", (f'"{self.dataset_schema}".lookup_stats',))
         if self.my_cursor.fetchone()[0] is not None:
@@ -126,7 +143,13 @@ class DatabaseConnection():
             ) t
         """).format(loans=self.table_source(), filter=predicate["query"])
         self.my_cursor.execute(query, predicate["data"])
-        return dict(self.my_cursor.fetchone()[0], totalNotFiltered=unfiltered)
+        totals = dict(self.my_cursor.fetchone()[0], totalNotFiltered=unfiltered)
+        if cache_key is not None:
+            with _totals_lock:
+                _keyword_totals[cache_key] = totals.copy()
+                if len(_keyword_totals) > 256:
+                    _keyword_totals.popitem(last=False)
+        return totals
 
     def fetch_total_count(self):
         print(f"TABLE NAME IN TOTAL FETCH:\n{self.table_name}")
@@ -288,6 +311,11 @@ class DatabaseConnection():
         string_headers = [column for column in column_headers if column not in numeric_headers]
 
         indexed = indexed and set(string_headers) == set(TEXT_FIELDS)
+        # Space-separated fields cannot produce a cross-field match for a
+        # letters-only term. Keep the exact checks for patterns and numbers.
+        if indexed and re.fullmatch(r"[a-zA-Z]+", search_term):
+            return sql.SQL("AND ({}) LIKE LOWER({}) ").format(
+                sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
         if indexed:
             search_sql += sql.SQL("(({}) LIKE LOWER({}) AND (").format(
                 sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
@@ -304,6 +332,11 @@ class DatabaseConnection():
             )
             search_term_count += 1
 
+        # Space-separated fields cannot produce a cross-field match for a
+        # letters-only term. Keep the exact checks for patterns and numbers.
+        if indexed and re.fullmatch(r"[a-zA-Z]+", search_term):
+            return sql.SQL("AND ({}) LIKE LOWER({}) ").format(
+                sql.SQL(SEARCH_DOCUMENT), sql.Literal('%%' + search_term + '%%'))
         if indexed:
             search_sql += sql.SQL(")) ")
 
